@@ -1,0 +1,11 @@
+--- a/flowwarden/cli.py
++++ b/flowwarden/cli.py
+@@ -211,7 +211,7 @@
+         "paraphrase": lambda s: f"Sure - {s} (end)",
+         "interleave": lambda s: s.replace("</fw:span>", "</fw:span> ", 1),
+         "strip_markers": strip_markers,
+-        "truncate_30": lambda s: s[: max(30, len(s) // 2)],
++        "truncate_30": lambda s: s[: min(30, len(s))],
+     }
+ 
+     rows = []

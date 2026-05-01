@@ -1,0 +1,1 @@
+{"step": 0, "loss": 0.0, "gradient_summary": "Baseline pytest -x -q: 50 passed, 0 failures. Loss already at threshold; no descent needed."}

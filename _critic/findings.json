@@ -1,0 +1,37 @@
+[
+  {
+    "rule_number": 0,
+    "rule_title": "Hard constraint: CONSTITUTION.md must exist for critique",
+    "severity": "advisory",
+    "message": "No CONSTITUTION.md is present at the repo root or anywhere in the tree, so rule citations below fall back to the kitchensink principles embedded in the brief (Rules 1, 2, 3, 3a, 3b, 5, 6).",
+    "evidence": ["glob '**/CONSTITUTION.md' returned no matches", "ls of repo root shows: README.md, flowwarden/, tests/, examples/, _agentless/, _audit/, _moa/, _r2e/, _textgrad/, GROUNDING.md, pyproject.toml, meta/"]
+  },
+  {
+    "rule_number": 0,
+    "rule_title": "Hard constraint: read `git diff HEAD~1 HEAD`",
+    "severity": "advisory",
+    "message": "Only one commit exists on the branch (root commit 9584420 'Add flowwarden specification README'), so HEAD~1 does not resolve. The 'most recent diff' is therefore the entire 500-line README addition; there are no production-code or test diffs to critique this round.",
+    "evidence": ["git log --oneline: '9584420 (HEAD -> main) Add flowwarden specification README'", "git diff HEAD~1 HEAD => fatal: ambiguous argument 'HEAD~1': unknown revision"]
+  },
+  {
+    "rule_number": 3,
+    "rule_title": "Tests come with features",
+    "severity": "advisory",
+    "message": "The committed change is spec-only (README.md, +500 lines). No feature code shipped in this commit, so Rule 3 is not triggered by THIS diff. However, the working tree already contains flowwarden/{cli,policy,labels,sidechannel,runtime,static,provenance,runlog,tools}.py and matching tests/test_*.py that are NOT under version control yet — when those are committed in a future round they MUST land together with their tests in the same commit, or Rule 3 will be violated retroactively.",
+    "evidence": ["ls flowwarden/ shows cli.py policy.py labels.py sidechannel.py runlog.py tools.py + runtime/ static/ provenance/ subpackages, none in git log", "ls tests/ shows test_cli.py test_policy.py test_policy_dsl_v1.py test_labels.py test_sidechannel.py test_static.py test_static_flows.py test_runlog_and_cli.py test_e2e_pii_email.py — also untracked"]
+  },
+  {
+    "rule_number": 3,
+    "rule_title": "Tests come with features (corollary: features come with tests)",
+    "severity": "advisory",
+    "message": "examples/01-pii-from-crm-to-email.py exists alongside tests/test_e2e_pii_email.py — good pairing. When this is committed, ensure the example script is actually invoked by the e2e test (not just shipped as inert documentation), so it qualifies under Rule 3a's end-to-end-fixture mandate.",
+    "evidence": ["examples/01-pii-from-crm-to-email.py", "tests/test_e2e_pii_email.py", "tests/fixtures/ directory exists"]
+  },
+  {
+    "rule_number": 6,
+    "rule_title": "OPENAI_API_KEY is restricted to images.generate / images.edit / Whisper; reasoning goes through the agent CLI",
+    "severity": "advisory",
+    "message": "The README spec describes an 'embedding fallback' for the marker-based label sidechannel. If 'embedding' is interpreted as 'call the OpenAI embeddings API directly', that would violate rule 6 (embeddings are a reasoning/representation operation, not one of the three allowed transducers). Implementations of this fallback in future rounds must route any semantic similarity / classification step through the repo-internal agent CLI helper, not through the OpenAI SDK.",
+    "evidence": ["README commit message: 'the marker-based label sidechannel with embedding fallback'"]
+  }
+]

@@ -1,0 +1,833 @@
+"""Policy DSL — tokenizer + recursive-descent parser + evaluator.
+
+Replaces the previous regex-pyramid parser (see runbook 9a193f on
+GOFAI smells). Grammar (v1, additive over v0):
+
+    program        := { statement ('.' | EOL) } EOF
+    statement      := flow_rule | require_rule | config_rule
+    flow_rule      := ('forbid' | 'allow' | 'redact')
+                      label_expr 'flow_to' sink_pred
+                      [ 'where' condition ]
+                      [ 'if' propagate_expr ]
+    label_expr     := or_expr
+    or_expr        := and_expr { 'or' and_expr }
+    and_expr       := unary    { 'and' unary }
+    unary          := 'not' unary | atom
+    atom           := 'label' '(' (NAME | NAME '=' VALUE | '*') ')'
+                    | '(' label_expr ')'
+    sink_pred      := ('sink'|'tool'|'llm_call') '(' (NAME | '*') ')'
+    condition      := DOTTED_IDENT op rhs
+    op             := '==' | '!=' | '<' | '<=' | '>' | '>='
+                    | 'in' | 'not' 'in'
+    rhs            := STRING | NUMBER | '[' STRING { ',' STRING } ']'
+    propagate_expr := 'propagate' '(' 'label' '=' NAME ')' [ 'to_output' ]
+    require_rule   := 'require' ('provenance_coverage' '(' NUMBER ')'
+                                | 'attestation' '(' 'signed' '=' BOOL ')')
+                      'at' sink_pred
+    config_rule    := 'config' IDENT '=' (NUMBER | STRING)
+                      [ 'for' 'task' '(' STRING ')' ]
+
+Public surface is stable: ``parse_policy(source) -> Policy`` and
+``Policy.evaluate_flow(labels, kind, name, ctx, markers_preserved)``.
+"""
+from __future__ import annotations
+
+import fnmatch
+import re
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Iterable
+
+from .labels import Label, LabelSet
+
+
+# ---------------------------------------------------------------------------
+# Decisions and enums
+# ---------------------------------------------------------------------------
+
+
+class Decision(str, Enum):
+    ALLOW = "allow"
+    FORBID = "forbid"
+    REDACT = "redact"
+    REQUIRE_OK = "require_ok"
+    REQUIRE_FAIL = "require_fail"
+
+
+# ---------------------------------------------------------------------------
+# Tokenizer
+# ---------------------------------------------------------------------------
+
+
+_KEYWORDS = frozenset({
+    "forbid", "allow", "redact", "require", "config",
+    "label", "sink", "tool", "llm_call",
+    "flow_to", "where", "at", "for", "task",
+    "and", "or", "not", "in", "if",
+    "propagate", "to_output",
+    "true", "false",
+    "provenance_coverage", "attestation", "signed",
+})
+
+_TOKEN_SPEC: list[tuple[str, str]] = [
+    ("COMMENT",  r"\#[^\n]*"),
+    ("NEWLINE",  r"\n"),
+    ("WS",       r"[ \t\r]+"),
+    ("DOT",      r"\."),
+    ("COMMA",    r","),
+    ("LPAREN",   r"\("),
+    ("RPAREN",   r"\)"),
+    ("LBRACK",   r"\["),
+    ("RBRACK",   r"\]"),
+    ("OP_EQ",    r"=="),
+    ("OP_NE",    r"!="),
+    ("OP_LE",    r"<="),
+    ("OP_GE",    r">="),
+    ("OP_LT",    r"<"),
+    ("OP_GT",    r">"),
+    ("EQUALS",   r"="),
+    ("STAR",     r"\*"),
+    ("STRING",   r'"[^"\n]*"'),
+    ("NUMBER",   r"-?\d+(?:\.\d+)?"),
+    # IDENT permits dotted form `tool.tenant` for condition LHS.
+    ("IDENT",    r"[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*"),
+]
+
+_TOKEN_RE = re.compile(
+    "|".join(f"(?P<{name}>{pat})" for name, pat in _TOKEN_SPEC)
+)
+
+
+@dataclass
+class Token:
+    kind: str
+    value: str
+    line: int
+    col: int
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging only
+        return f"Token({self.kind}, {self.value!r}, L{self.line}:C{self.col})"
+
+
+class PolicySyntaxError(SyntaxError):
+    """Parser error with line/col and a caret-rendered source slice."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        line: int,
+        col: int,
+        source_line: str = "",
+        expected: str | None = None,
+        got: str | None = None,
+    ) -> None:
+        self.line = line
+        self.col = col
+        self.source_line = source_line
+        self.expected = expected
+        self.got = got
+        rendered = f"line {line}:{col}: {message}"
+        if source_line:
+            indent = " " * 4
+            caret = " " * max(0, col - 1) + "^"
+            rendered = f"{rendered}\n{indent}{source_line}\n{indent}{caret}"
+        super().__init__(rendered)
+
+
+def _tokenize(source: str) -> list[Token]:
+    tokens: list[Token] = []
+    line = 1
+    line_start = 0
+    pos = 0
+    n = len(source)
+    while pos < n:
+        m = _TOKEN_RE.match(source, pos)
+        if not m:
+            col = pos - line_start + 1
+            src_line = source.splitlines()[line - 1] if source else ""
+            raise PolicySyntaxError(
+                f"unexpected character {source[pos]!r}",
+                line=line, col=col, source_line=src_line,
+            )
+        kind = m.lastgroup
+        value = m.group()
+        col = pos - line_start + 1
+        if kind == "NEWLINE":
+            line += 1
+            line_start = m.end()
+            pos = m.end()
+            continue
+        if kind in ("WS", "COMMENT"):
+            pos = m.end()
+            continue
+        if kind == "IDENT" and value in _KEYWORDS:
+            kind = "KW_" + value.upper()
+        elif kind == "IDENT" and value.lower() in _KEYWORDS:
+            # Keywords are case-insensitive at the lexer level.
+            kind = "KW_" + value.lower().upper()
+        tokens.append(Token(kind=kind, value=value, line=line, col=col))
+        pos = m.end()
+    tokens.append(Token(kind="EOF", value="", line=line, col=pos - line_start + 1))
+    return tokens
+
+
+# ---------------------------------------------------------------------------
+# AST: label expressions
+# ---------------------------------------------------------------------------
+
+
+class LabelExpr:
+    """Boolean-algebra base for label predicates."""
+
+    def matches(self, labels: LabelSet) -> bool:  # pragma: no cover - abstract
+        raise NotImplementedError
+
+    def to_dict(self) -> dict[str, Any]:  # pragma: no cover - abstract
+        raise NotImplementedError
+
+    @staticmethod
+    def from_dict(d: dict[str, Any]) -> "LabelExpr":
+        op = d["op"]
+        if op == "atom":
+            return AtomLabel(name=d["name"], attrs=dict(d.get("attrs") or {}))
+        if op == "and":
+            return AndExpr(LabelExpr.from_dict(d["lhs"]), LabelExpr.from_dict(d["rhs"]))
+        if op == "or":
+            return OrExpr(LabelExpr.from_dict(d["lhs"]), LabelExpr.from_dict(d["rhs"]))
+        if op == "not":
+            return NotExpr(LabelExpr.from_dict(d["expr"]))
+        raise ValueError(f"unknown LabelExpr op {op!r}")
+
+
+@dataclass
+class AtomLabel(LabelExpr):
+    name: str
+    attrs: dict[str, str] = field(default_factory=dict)
+
+    def matches(self, labels: LabelSet) -> bool:
+        for label in labels:
+            if self.name != "*" and label.name != self.name:
+                continue
+            own = dict(label.attrs)
+            if all(own.get(k) == v for k, v in self.attrs.items()):
+                return True
+        return False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"op": "atom", "name": self.name, "attrs": dict(self.attrs)}
+
+    def __str__(self) -> str:
+        if self.attrs:
+            return "label(" + ",".join(f"{k}={v}" for k, v in self.attrs.items()) + ")"
+        return f"label({self.name})"
+
+
+# Back-compat alias: external code (and the static analyser) imports
+# ``LabelPredicate`` from this module. AtomLabel preserves its
+# ``name``/``attrs`` attributes and ``matches`` signature.
+LabelPredicate = AtomLabel
+
+
+@dataclass
+class NotExpr(LabelExpr):
+    expr: LabelExpr
+
+    def matches(self, labels: LabelSet) -> bool:
+        return not self.expr.matches(labels)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"op": "not", "expr": self.expr.to_dict()}
+
+    def __str__(self) -> str:
+        return f"not {self.expr}"
+
+
+@dataclass
+class AndExpr(LabelExpr):
+    lhs: LabelExpr
+    rhs: LabelExpr
+
+    def matches(self, labels: LabelSet) -> bool:
+        return self.lhs.matches(labels) and self.rhs.matches(labels)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"op": "and", "lhs": self.lhs.to_dict(), "rhs": self.rhs.to_dict()}
+
+    def __str__(self) -> str:
+        return f"{self.lhs} and {self.rhs}"
+
+
+@dataclass
+class OrExpr(LabelExpr):
+    lhs: LabelExpr
+    rhs: LabelExpr
+
+    def matches(self, labels: LabelSet) -> bool:
+        return self.lhs.matches(labels) or self.rhs.matches(labels)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"op": "or", "lhs": self.lhs.to_dict(), "rhs": self.rhs.to_dict()}
+
+    def __str__(self) -> str:
+        return f"{self.lhs} or {self.rhs}"
+
+
+# ---------------------------------------------------------------------------
+# AST: sinks, conditions, propagate, rules, config
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class SinkPredicate:
+    kind: str  # "sink" | "tool" | "llm_call"
+    pattern: str
+
+    def matches(self, *, kind: str, name: str) -> bool:
+        if self.kind != kind:
+            return False
+        return fnmatch.fnmatchcase(name, self.pattern)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"kind": self.kind, "pattern": self.pattern}
+
+    def __str__(self) -> str:
+        return f"{self.kind}({self.pattern})"
+
+
+def _resolve_dotted(ctx: dict[str, Any], path: str) -> Any:
+    cur: Any = ctx
+    for part in path.split("."):
+        if isinstance(cur, dict):
+            cur = cur.get(part)
+        else:
+            cur = getattr(cur, part, None)
+        if cur is None:
+            return None
+    return cur
+
+
+def _coerce_numeric(value: Any) -> tuple[bool, float]:
+    if isinstance(value, (int, float)):
+        return True, float(value)
+    if isinstance(value, str):
+        try:
+            return True, float(value)
+        except ValueError:
+            return False, 0.0
+    return False, 0.0
+
+
+@dataclass
+class Condition:
+    """A ``DOTTED_IDENT op rhs`` condition.
+
+    ``op`` extended over v0 to ``<``, ``<=``, ``>``, ``>=``, ``in``,
+    ``not in``. RHS may be a string, a number, or a list of strings.
+    """
+
+    field: str
+    op: str
+    value: Any  # str | float | list[str]
+
+    def evaluate(self, ctx: dict[str, Any]) -> bool:
+        actual = _resolve_dotted(ctx, self.field)
+        op = self.op
+        if op == "==":
+            return actual == self.value
+        if op == "!=":
+            return actual != self.value
+        if op in ("in", "not in"):
+            assert isinstance(self.value, (list, tuple, set, frozenset))
+            present = actual in self.value
+            return present if op == "in" else not present
+        if op in ("<", "<=", ">", ">="):
+            ok_a, fa = _coerce_numeric(actual)
+            ok_b, fb = _coerce_numeric(self.value)
+            if not (ok_a and ok_b):
+                return False
+            return {
+                "<": fa < fb, "<=": fa <= fb,
+                ">": fa > fb, ">=": fa >= fb,
+            }[op]
+        return False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"field": self.field, "op": self.op, "value": self.value}
+
+
+@dataclass
+class PropagateExpr:
+    """``propagate(label=NAME) [to_output]`` — guards an allow-rule."""
+
+    label_name: str
+    to_output: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"label_name": self.label_name, "to_output": self.to_output}
+
+    def __str__(self) -> str:
+        s = f"propagate(label={self.label_name})"
+        return s + " to_output" if self.to_output else s
+
+
+@dataclass
+class Rule:
+    kind: str  # "forbid" | "allow" | "redact" | "require"
+    label: LabelExpr | None
+    sink: SinkPredicate
+    condition: Condition | None = None
+    propagate: PropagateExpr | None = None
+    requirement: str | None = None
+    requirement_arg: float | bool | None = None
+    raw: str = ""
+    line: int = 0
+
+    def __str__(self) -> str:
+        if self.raw:
+            return self.raw
+        if self.kind == "require":
+            return f"require {self.requirement}({self.requirement_arg}) at {self.sink}"
+        parts = [self.kind, str(self.label), "flow_to", str(self.sink)]
+        if self.condition is not None:
+            parts += ["where", f"{self.condition.field} {self.condition.op} {self.condition.value!r}"]
+        if self.propagate is not None:
+            parts += ["if", str(self.propagate)]
+        return " ".join(parts)
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "kind": self.kind,
+            "sink": self.sink.to_dict(),
+            "raw": self.raw,
+            "line": self.line,
+        }
+        if self.label is not None:
+            out["label"] = self.label.to_dict()
+        if self.condition is not None:
+            out["condition"] = self.condition.to_dict()
+        if self.propagate is not None:
+            out["propagate"] = self.propagate.to_dict()
+        if self.requirement is not None:
+            out["requirement"] = self.requirement
+            out["requirement_arg"] = self.requirement_arg
+        return out
+
+    @staticmethod
+    def from_dict(d: dict[str, Any]) -> "Rule":
+        sink = SinkPredicate(**d["sink"])
+        label = LabelExpr.from_dict(d["label"]) if d.get("label") else None
+        condition = None
+        if d.get("condition"):
+            cd = d["condition"]
+            condition = Condition(field=cd["field"], op=cd["op"], value=cd["value"])
+        propagate = None
+        if d.get("propagate"):
+            pd = d["propagate"]
+            propagate = PropagateExpr(label_name=pd["label_name"], to_output=pd.get("to_output", False))
+        return Rule(
+            kind=d["kind"],
+            label=label,
+            sink=sink,
+            condition=condition,
+            propagate=propagate,
+            requirement=d.get("requirement"),
+            requirement_arg=d.get("requirement_arg"),
+            raw=d.get("raw", ""),
+            line=d.get("line", 0),
+        )
+
+
+@dataclass
+class ConfigEntry:
+    key: str
+    value: Any
+    task: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"key": self.key, "value": self.value, "task": self.task}
+
+
+@dataclass
+class Policy:
+    rules: list[Rule] = field(default_factory=list)
+    config: list[ConfigEntry] = field(default_factory=list)
+    source: str = ""
+    version: str = "v1"
+
+    def get_config(self, key: str, task: str | None = None, default: Any = None) -> Any:
+        match = None
+        for entry in self.config:
+            if entry.key != key:
+                continue
+            if entry.task is None or entry.task == task:
+                match = entry
+        return match.value if match else default
+
+    def evaluate_flow(
+        self,
+        labels: LabelSet,
+        *,
+        kind: str,
+        name: str,
+        ctx: dict[str, Any] | None = None,
+        markers_preserved: Iterable[str] = (),
+    ) -> list[tuple[Rule, Decision]]:
+        ctx = ctx or {}
+        preserved = set(markers_preserved)
+        decisions: list[tuple[Rule, Decision]] = []
+        for rule in self.rules:
+            if rule.kind not in ("forbid", "allow", "redact"):
+                continue
+            assert rule.label is not None
+            if not rule.sink.matches(kind=kind, name=name):
+                continue
+            if not rule.label.matches(labels):
+                continue
+            if rule.condition is not None and not rule.condition.evaluate(ctx):
+                continue
+            if rule.propagate is not None:
+                # An allow-rule with a propagate-clause is honoured only
+                # when the marker for the named label survived the rewrite.
+                if rule.propagate.label_name not in preserved:
+                    continue
+            decision_map = {
+                "forbid": Decision.FORBID,
+                "allow": Decision.ALLOW,
+                "redact": Decision.REDACT,
+            }
+            decisions.append((rule, decision_map[rule.kind]))
+        return decisions
+
+    def evaluate_requirement(
+        self,
+        rule: Rule,
+        *,
+        coverage: float = 1.0,
+        signed: bool = False,
+    ) -> Decision:
+        if rule.requirement == "provenance_coverage":
+            return Decision.REQUIRE_OK if coverage >= float(rule.requirement_arg or 0) else Decision.REQUIRE_FAIL
+        if rule.requirement == "attestation_signed":
+            return Decision.REQUIRE_OK if signed == bool(rule.requirement_arg) else Decision.REQUIRE_FAIL
+        return Decision.REQUIRE_OK
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "version": self.version,
+            "rules": [r.to_dict() for r in self.rules],
+            "config": [c.to_dict() for c in self.config],
+        }
+
+    @staticmethod
+    def from_dict(d: dict[str, Any]) -> "Policy":
+        pol = Policy(version=d.get("version", "v1"))
+        pol.rules = [Rule.from_dict(r) for r in d.get("rules", [])]
+        pol.config = [ConfigEntry(**c) for c in d.get("config", [])]
+        return pol
+
+
+def combine_decisions(decisions: list[tuple[Rule, Decision]]) -> Decision:
+    """Collapse a list of (rule, decision) pairs into one verdict.
+
+    Precedence: FORBID > REDACT > ALLOW. With no matches the default
+    is ALLOW, matching the runtime's existing permit-by-default.
+    """
+    order = {Decision.FORBID: 3, Decision.REDACT: 2, Decision.ALLOW: 1}
+    if not decisions:
+        return Decision.ALLOW
+    return max((d for _, d in decisions), key=lambda d: order.get(d, 0))
+
+
+# ---------------------------------------------------------------------------
+# Parser
+# ---------------------------------------------------------------------------
+
+
+class _Parser:
+    def __init__(self, tokens: list[Token], source: str) -> None:
+        self.tokens = tokens
+        self.source = source
+        self.lines = source.splitlines()
+        self.pos = 0
+
+    # -- helpers ---------------------------------------------------------
+
+    def _peek(self, offset: int = 0) -> Token:
+        return self.tokens[min(self.pos + offset, len(self.tokens) - 1)]
+
+    def _advance(self) -> Token:
+        t = self.tokens[self.pos]
+        if self.pos < len(self.tokens) - 1:
+            self.pos += 1
+        return t
+
+    def _accept(self, *kinds: str) -> Token | None:
+        if self._peek().kind in kinds:
+            return self._advance()
+        return None
+
+    def _expect(self, kind: str, *, label: str | None = None) -> Token:
+        t = self._peek()
+        if t.kind != kind:
+            self._fail(t, expected=label or kind)
+        return self._advance()
+
+    def _src_line(self, line: int) -> str:
+        if 1 <= line <= len(self.lines):
+            return self.lines[line - 1]
+        return ""
+
+    def _fail(self, tok: Token, *, expected: str) -> None:
+        got = tok.value if tok.kind != "EOF" else "<eof>"
+        raise PolicySyntaxError(
+            f"expected {expected}, got {got!r}",
+            line=tok.line,
+            col=tok.col,
+            source_line=self._src_line(tok.line),
+            expected=expected,
+            got=got,
+        )
+
+    # -- top level -------------------------------------------------------
+
+    def parse(self) -> Policy:
+        policy = Policy(source=self.source)
+        while self._peek().kind != "EOF":
+            tok = self._peek()
+            start_line = tok.line
+            if tok.kind == "KW_FORBID":
+                rule = self._parse_flow_rule("forbid")
+            elif tok.kind == "KW_ALLOW":
+                rule = self._parse_flow_rule("allow")
+            elif tok.kind == "KW_REDACT":
+                rule = self._parse_flow_rule("redact")
+            elif tok.kind == "KW_REQUIRE":
+                rule = self._parse_require_rule()
+            elif tok.kind == "KW_CONFIG":
+                self._parse_config_rule(policy)
+                self._accept("DOT")
+                continue
+            else:
+                self._fail(tok, expected="forbid|allow|redact|require|config")
+            self._accept("DOT")
+            rule.line = start_line
+            rule.raw = self._src_line(start_line).strip()
+            policy.rules.append(rule)
+        return policy
+
+    # -- flow rules ------------------------------------------------------
+
+    def _parse_flow_rule(self, kind: str) -> Rule:
+        self._advance()  # consume forbid/allow/redact
+        label = self._parse_label_expr()
+        self._expect("KW_FLOW_TO", label="'flow_to'")
+        sink = self._parse_sink_pred()
+        condition = None
+        propagate = None
+        # Order-independent optional clauses: where / if propagate.
+        for _ in range(2):
+            if self._accept("KW_WHERE"):
+                condition = self._parse_condition()
+            elif self._accept("KW_IF"):
+                propagate = self._parse_propagate_expr()
+            else:
+                break
+        return Rule(kind=kind, label=label, sink=sink,
+                    condition=condition, propagate=propagate)
+
+    # -- label expressions (or > and > not > atom) -----------------------
+
+    def _parse_label_expr(self) -> LabelExpr:
+        return self._parse_or()
+
+    def _parse_or(self) -> LabelExpr:
+        node = self._parse_and()
+        while self._accept("KW_OR"):
+            rhs = self._parse_and()
+            node = OrExpr(node, rhs)
+        return node
+
+    def _parse_and(self) -> LabelExpr:
+        node = self._parse_unary()
+        while self._accept("KW_AND"):
+            rhs = self._parse_unary()
+            node = AndExpr(node, rhs)
+        return node
+
+    def _parse_unary(self) -> LabelExpr:
+        if self._accept("KW_NOT"):
+            return NotExpr(self._parse_unary())
+        return self._parse_atom()
+
+    def _parse_atom(self) -> LabelExpr:
+        if self._accept("LPAREN"):
+            expr = self._parse_label_expr()
+            self._expect("RPAREN", label="')'")
+            return expr
+        self._expect("KW_LABEL", label="'label'")
+        self._expect("LPAREN", label="'('")
+        tok = self._advance()
+        name: str
+        attrs: dict[str, str] = {}
+        if tok.kind == "STAR":
+            name = "*"
+        elif tok.kind == "IDENT":
+            name = tok.value
+            if self._accept("EQUALS"):
+                val_tok = self._advance()
+                if val_tok.kind == "STRING":
+                    val = val_tok.value.strip('"')
+                elif val_tok.kind in ("IDENT", "NUMBER"):
+                    val = val_tok.value
+                else:
+                    self._fail(val_tok, expected="label value")
+                attrs[name] = val
+        else:
+            self._fail(tok, expected="label name or '*'")
+        self._expect("RPAREN", label="')'")
+        return AtomLabel(name=name, attrs=attrs)
+
+    # -- sinks -----------------------------------------------------------
+
+    def _parse_sink_pred(self) -> SinkPredicate:
+        tok = self._advance()
+        if tok.kind not in ("KW_SINK", "KW_TOOL", "KW_LLM_CALL"):
+            self._fail(tok, expected="sink|tool|llm_call")
+        kind = tok.value
+        self._expect("LPAREN", label="'('")
+        nm = self._advance()
+        if nm.kind == "STAR":
+            pattern = "*"
+        elif nm.kind == "IDENT":
+            pattern = nm.value
+            # Allow a trailing '*' for prefix patterns: tool(send_*)
+            star = self._accept("STAR")
+            if star:
+                pattern = pattern + "*"
+        else:
+            self._fail(nm, expected="sink name or '*'")
+        self._expect("RPAREN", label="')'")
+        return SinkPredicate(kind=kind, pattern=pattern)
+
+    # -- conditions ------------------------------------------------------
+
+    def _parse_condition(self) -> Condition:
+        ident = self._expect("IDENT", label="condition LHS identifier")
+        op_tok = self._peek()
+        op_map = {
+            "OP_EQ": "==", "OP_NE": "!=",
+            "OP_LE": "<=", "OP_GE": ">=",
+            "OP_LT": "<",  "OP_GT": ">",
+        }
+        if op_tok.kind in op_map:
+            self._advance()
+            op = op_map[op_tok.kind]
+        elif op_tok.kind == "KW_IN":
+            self._advance()
+            op = "in"
+        elif op_tok.kind == "KW_NOT":
+            self._advance()
+            self._expect("KW_IN", label="'in' after 'not'")
+            op = "not in"
+        else:
+            self._fail(op_tok, expected="condition operator")
+            op = "=="  # unreachable (helps the type checker)
+        value = self._parse_rhs()
+        return Condition(field=ident.value, op=op, value=value)
+
+    def _parse_rhs(self) -> Any:
+        tok = self._advance()
+        if tok.kind == "STRING":
+            return tok.value.strip('"')
+        if tok.kind == "NUMBER":
+            return float(tok.value) if "." in tok.value else int(tok.value)
+        if tok.kind == "LBRACK":
+            items: list[Any] = []
+            if self._peek().kind != "RBRACK":
+                while True:
+                    item_tok = self._advance()
+                    if item_tok.kind == "STRING":
+                        items.append(item_tok.value.strip('"'))
+                    elif item_tok.kind == "NUMBER":
+                        items.append(float(item_tok.value) if "." in item_tok.value else int(item_tok.value))
+                    elif item_tok.kind == "IDENT":
+                        items.append(item_tok.value)
+                    else:
+                        self._fail(item_tok, expected="list item")
+                    if not self._accept("COMMA"):
+                        break
+            self._expect("RBRACK", label="']'")
+            return items
+        self._fail(tok, expected="condition value")
+        return None  # unreachable
+
+    # -- propagate clause -----------------------------------------------
+
+    def _parse_propagate_expr(self) -> PropagateExpr:
+        self._expect("KW_PROPAGATE", label="'propagate'")
+        self._expect("LPAREN", label="'('")
+        self._expect("KW_LABEL", label="'label'")
+        self._expect("EQUALS", label="'='")
+        nm = self._expect("IDENT", label="label name")
+        self._expect("RPAREN", label="')'")
+        to_output = bool(self._accept("KW_TO_OUTPUT"))
+        return PropagateExpr(label_name=nm.value, to_output=to_output)
+
+    # -- require ---------------------------------------------------------
+
+    def _parse_require_rule(self) -> Rule:
+        self._advance()  # 'require'
+        head = self._advance()
+        if head.kind == "KW_PROVENANCE_COVERAGE":
+            self._expect("LPAREN", label="'('")
+            num = self._expect("NUMBER", label="number")
+            self._expect("RPAREN", label="')'")
+            arg = float(num.value)
+            req = "provenance_coverage"
+        elif head.kind == "KW_ATTESTATION":
+            self._expect("LPAREN", label="'('")
+            self._expect("KW_SIGNED", label="'signed'")
+            self._expect("EQUALS", label="'='")
+            bool_tok = self._advance()
+            if bool_tok.kind not in ("KW_TRUE", "KW_FALSE"):
+                self._fail(bool_tok, expected="true|false")
+            arg = bool_tok.kind == "KW_TRUE"
+            self._expect("RPAREN", label="')'")
+            req = "attestation_signed"
+        else:
+            self._fail(head, expected="provenance_coverage|attestation")
+            req, arg = "", 0  # unreachable
+        self._expect("KW_AT", label="'at'")
+        sink = self._parse_sink_pred()
+        return Rule(kind="require", label=None, sink=sink,
+                    requirement=req, requirement_arg=arg)
+
+    # -- config ----------------------------------------------------------
+
+    def _parse_config_rule(self, policy: Policy) -> None:
+        self._advance()  # 'config'
+        key = self._expect("IDENT", label="config key")
+        self._expect("EQUALS", label="'='")
+        val_tok = self._advance()
+        if val_tok.kind == "NUMBER":
+            value: Any = float(val_tok.value) if "." in val_tok.value else int(val_tok.value)
+        elif val_tok.kind == "STRING":
+            value = val_tok.value.strip('"')
+        else:
+            self._fail(val_tok, expected="number or string")
+            value = None  # unreachable
+        task: str | None = None
+        if self._accept("KW_FOR"):
+            self._expect("KW_TASK", label="'task'")
+            self._expect("LPAREN", label="'('")
+            task_tok = self._expect("STRING", label="task name string")
+            task = task_tok.value.strip('"')
+            self._expect("RPAREN", label="')'")
+        policy.config.append(ConfigEntry(key=key.value, value=value, task=task))
+
+
+def parse_policy(source: str) -> Policy:
+    """Parse policy source into a :class:`Policy`."""
+    tokens = _tokenize(source)
+    return _Parser(tokens, source).parse()

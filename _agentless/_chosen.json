@@ -1,0 +1,5 @@
+{
+  "patch_index": 0,
+  "score": 1.0,
+  "reason": "All three candidates keep the 50-test suite green and produce a valid bench JSON containing the truncate_30 row. patch_0 (s[:30]) was selected because the perturbation name explicitly promises a 30-char truncation, so the literal cap is the most faithful, minimal repair; patch_1 (min(30,len(s))) is equivalent for len>=30 but adds a no-op min() call, and patch_2 (min(30,len(s)//2)) over-truncates short strings, weakening the perturbation."
+}

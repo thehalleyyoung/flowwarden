@@ -1,0 +1,4 @@
+{
+  "candidate_files": ["flowwarden/cli.py"],
+  "reasoning": "git status shows the entire tree is untracked (only README.md is committed). Sorting by mtime, flowwarden/cli.py is the most recently modified production file (19:08), and tests/test_static_flows.py (19:09) is the newest test. Inspecting cli.py:cmd_bench reveals the perturbation 'truncate_30' uses lambda s: s[: max(30, len(s) // 2)] — this MAX inverts the intended ceiling: for any len(s) > 60 it keeps more than 30 chars, defeating the truncation. No test currently exercises bench, so the bug is silent; it is the most recently introduced behavioural regression in cli.py. Localizing to flowwarden/cli.py only — the bench routine references labels.py / sidechannel.py for execution but the defective LOC are in cli.py."
+}

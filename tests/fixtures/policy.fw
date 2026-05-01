@@ -1,0 +1,14 @@
+# flowwarden policy fixture — used by tests/test_e2e_pii_email.py
+# Block PII from leaking into outbound email, regardless of how many
+# LLM rewrites it passes through. Allow PII to flow into the
+# summariser tool when the summariser propagates the label.
+
+forbid label(pii) flow_to tool(send_email).
+forbid label(secret) flow_to llm_call(*).
+allow label(pii) flow_to tool(summariser).
+forbid label(tenant=acme) flow_to tool(*) where tool.tenant != "acme".
+
+require provenance_coverage(0.50) at sink(send_email).
+require attestation(signed=true) at sink(audit_export).
+
+config embedding_theta = 0.78 for task("customer-support").
