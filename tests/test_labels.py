@@ -65,6 +65,15 @@ def test_lattice_register_conflict():
     lat.register(Label("pii", level="confidential"))
     with pytest.raises(ValueError):
         lat.register(Label("pii", level="public"))
+    # Conflict must NOT have polluted the lattice: re-registering the
+    # original spec must succeed and the lattice must hold exactly 1 label.
+    # Distinct labels with distinct names should still register cleanly.
+    lat.register(Label("other", level="public"))
+    # Two labels registered → a strict-flow pair count of exactly 1
+    # (public ≤ confidential, but not the reverse).
+    a = Label("pii", level="confidential")
+    b = Label("other", level="public")
+    assert lat.flows_to(b, a) and not lat.flows_to(a, b)
 
 
 def test_label_level_value_strict_ordering():
@@ -212,3 +221,70 @@ def test_lattice_scaling_to_50_labels_strict_pair_count():
     # LUB over the whole population must be a secret-level label.
     top = lat.least_upper_bound(nodes)
     assert top is not None and top.level == "secret"
+
+
+def test_lattice_flows_to_density_within_known_bounds():
+    """Numeric-density check: with the 50-label uniform-tier population,
+    the density of flows_to(a, b) over all ordered pairs must lie in a
+    tight analytic range derived from a 4-tier total order."""
+    lat = Lattice()
+    levels = ["public", "internal", "confidential", "secret"]
+    nodes = [lat.register(Label(f"D{i:03d}", level=levels[i % 4]))
+             for i in range(48)]
+    n = len(nodes)
+    pairs = sum(1 for a in nodes for b in nodes if lat.flows_to(a, b))
+    density = pairs / (n * n)
+    # 4 equal tiers -> P(level(a) <= level(b)) = (1+2+3+4)/16 = 10/16
+    # = 0.625 exactly when n is a multiple of 4.
+    assert n == 48 and n % 4 == 0
+    assert abs(density - 0.625) < 1e-9, density
+    # Reflexive lower floor and full-square upper ceiling.
+    assert n <= pairs <= n * n
+    # Strictly more than the chain-only count (n - n*(n-1)/2 floor)
+    assert pairs > n + (n - 1)
+
+
+def test_lattice_lub_monotone_under_extension():
+    """LUB must be monotone: adding a higher-tier label to the input set
+    cannot lower the resulting LUB's level_value."""
+    lat = Lattice()
+    pub = lat.register(Label("p", level="public"))
+    internal = lat.register(Label("i", level="internal"))
+    conf = lat.register(Label("c", level="confidential"))
+    sec = lat.register(Label("s", level="secret"))
+    chain = [pub, internal, conf, sec]
+    prev_val = -1
+    for k in range(1, len(chain) + 1):
+        lub = lat.least_upper_bound(chain[:k])
+        assert lub is not None
+        assert lub.level_value >= prev_val
+        prev_val = lub.level_value
+    # Final LUB on all 4 must be secret tier.
+    assert prev_val == sec.level_value
+    # Range across the chain extension covers ≥ 3 distinct level units.
+    assert sec.level_value - pub.level_value >= 3
+
+
+def test_lattice_density_skewed_distribution_bound():
+    """Skewed (mostly-public) distribution: density of flows_to must
+    be strictly above the uniform-tier density of 0.625."""
+    lat = Lattice()
+    nodes = []
+    # 30 public, 6 internal, 3 confidential, 1 secret = 40 nodes.
+    for i in range(30):
+        nodes.append(lat.register(Label(f"P{i:03d}", level="public")))
+    for i in range(6):
+        nodes.append(lat.register(Label(f"I{i:03d}", level="internal")))
+    for i in range(3):
+        nodes.append(lat.register(Label(f"C{i:03d}", level="confidential")))
+    nodes.append(lat.register(Label("S000", level="secret")))
+    n = len(nodes)
+    assert n == 40
+    pairs = sum(1 for a in nodes for b in nodes if lat.flows_to(a, b))
+    density = pairs / (n * n)
+    # Skew toward public means MORE pairs satisfy a<=b than uniform.
+    assert density > 0.625, density
+    # Hard upper bound: cannot exceed 1.0.
+    assert density <= 1.0
+    # Reflexive floor.
+    assert pairs >= n

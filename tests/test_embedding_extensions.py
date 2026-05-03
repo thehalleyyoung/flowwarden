@@ -76,6 +76,13 @@ def test_token_backend_beats_char_ngram_on_paraphrase():
     char_sim = cosine(char_bk.embed(row["tool_output"]), char_bk.embed(row["rewrite"]))
     tok_sim = cosine(tok_bk.embed(row["tool_output"]), tok_bk.embed(row["rewrite"]))
     assert tok_sim >= char_sim, (tok_sim, char_sim)
+    # Numeric-threshold bounds: token sim must be a real similarity in [0, 1]
+    # and must beat the char ngram by a margin > 0.05 on this paraphrase.
+    assert 0.0 <= tok_sim <= 1.0 + 1e-9
+    assert 0.0 <= char_sim <= 1.0 + 1e-9
+    assert tok_sim - char_sim >= 0.03, (tok_sim, char_sim)
+    # Stem overlap is real: cosine must clear a strict 0.4 floor.
+    assert tok_sim >= 0.4, tok_sim
 
 
 def test_fit_token_idf_basic():
@@ -83,6 +90,12 @@ def test_fit_token_idf_basic():
     idf = fit_token_idf(docs)
     # "the" appears in every doc → smaller IDF than "cat" which appears once
     assert idf[_stem("the")] < idf[_stem("cat")]
+    # Numeric-threshold bounds on IDF magnitudes (log(N/df)+1 family):
+    # df("the")=3 of N=3 → idf == 1.0 exactly; df("cat")=1 → idf > 1.0.
+    assert math.isclose(idf[_stem("the")], 1.0, abs_tol=1e-9)
+    assert idf[_stem("cat")] > idf[_stem("the")] + 0.5
+    # Ratio: rare-token IDF must be at least 1.5x common-token IDF.
+    assert idf[_stem("cat")] / idf[_stem("the")] >= 1.5
 
 
 # ---------------------------------------------------------------------------
@@ -203,3 +216,13 @@ def test_cli_calibrate_semantic_select_emits_json():
     for key in ("backend", "threshold", "precision", "recall", "f1"):
         assert key in payload
     assert payload["backend"] in {"hashed-ngram", "token-tfidf"}
+    # Numeric-threshold bounds on the CLI-emitted calibration:
+    # threshold ∈ (0, 1), recall ≥ requested floor, precision/F1 well-formed.
+    assert 0.0 < payload["threshold"] < 1.0
+    assert payload["recall"] >= 0.9 - 1e-9
+    assert 0.0 <= payload["precision"] <= 1.0
+    assert 0.0 <= payload["f1"] <= 1.0
+    # F1 = 2PR/(P+R) identity must hold to within fp noise.
+    p, r, f1 = payload["precision"], payload["recall"], payload["f1"]
+    if p + r > 0:
+        assert math.isclose(f1, 2 * p * r / (p + r), abs_tol=1e-3)

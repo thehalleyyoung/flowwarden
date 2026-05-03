@@ -1,16 +1,46 @@
 [
   {
-    "rule_number": 3,
-    "rule_title": "Tests come with features (hygiene: committed __pycache__)",
+    "rule_number": 2,
+    "rule_title": "One coherent thematic improvement per round (no unrelated bundling)",
     "severity": "advisory",
-    "message": "The commit ships compiled bytecode under tests/__pycache__/*.pyc. Compiled artifacts should be gitignored, not versioned, since they get rewritten on every interpreter version (note both cpython-311 and cpython-314 variants are tracked, doubling churn).",
+    "message": "The commit's production-code changes are coherent (semantic-prop v3: TokenTfIdfBackend, EnsembleBackend, select_backend + CLI flag) and shipped with a proper test file (tests/test_embedding_extensions.py, +205 LOC). No scope-bundling violation detected; flagged advisory only to confirm the round's theme is singular.",
     "evidence": [
-      "tests/__pycache__/test_labels.cpython-311-pytest-9.0.3.pyc | Bin 56181 -> 69818 bytes",
-      "tests/__pycache__/test_labels.cpython-314-pytest-8.4.2.pyc | Bin 52499 -> 64976 bytes",
-      "tests/__pycache__/test_policy.cpython-311-pytest-9.0.3.pyc | Bin 52861 -> 71748 bytes",
-      "tests/__pycache__/test_policy.cpython-314-pytest-8.4.2.pyc | Bin 49179 -> 66833 bytes",
-      "tests/__pycache__/test_policy_dsl_v1.cpython-311-pytest-9.0.3.pyc | Bin 68910 -> 74108 bytes",
-      "tests/__pycache__/test_policy_dsl_v1.cpython-314-pytest-8.4.2.pyc | Bin 65610 -> 70618 bytes"
+      "flowwarden/embedding.py: + TokenTfIdfBackend, EnsembleBackend, fit_token_idf, default_token_idf",
+      "flowwarden/calibration.py: + BackendSelection, select_backend, default_backend_registry",
+      "flowwarden/cli.py: + --select flag on calibrate-semantic",
+      "tests/test_embedding_extensions.py: new file covering all four additions"
+    ]
+  },
+  {
+    "rule_number": 3,
+    "rule_title": "Tests come with features (and 3a: end-to-end fixture testing)",
+    "severity": "advisory",
+    "message": "Feature additions are accompanied by tests, and the new tests use the real bundled corpus (load_corpus()) rather than mocks or synthetic toy inputs — satisfying rule 3a's e2e-fixture requirement. Numeric thresholds are asserted (F1 floor 0.85 over the bundled corpus). No xfail/skip/MagicMock found.",
+    "evidence": [
+      "tests/test_embedding_extensions.py:150 corpus = load_corpus()",
+      "tests/test_embedding_extensions.py:174 # F1 of best selection on bundled corpus should clear 0.85",
+      "grep -n 'MagicMock\\|xfail' tests/test_embedding_extensions.py -> no matches"
+    ]
+  },
+  {
+    "rule_number": 0,
+    "rule_title": "Repository hygiene — committed build artifacts",
+    "severity": "warning",
+    "message": "The commit re-modifies tracked __pycache__/*.pyc bytecode files (10+ binary blobs). .gitignore already lists __pycache__/ and *.py[cod], meaning these files were committed historically and continue to be re-committed on every round, polluting diffs and inflating LOC counts. They should be removed from the index with `git rm --cached -r flowwarden/**/__pycache__` so the existing .gitignore takes effect; this is a recurring 'hygiene' debt the next round should close.",
+    "evidence": [
+      "git diff HEAD~1 HEAD --stat: flowwarden/__pycache__/calibration.cpython-311.pyc | Bin 14941 -> 20697 bytes",
+      "git diff HEAD~1 HEAD --stat: flowwarden/__pycache__/cli.cpython-314.pyc | Bin 57659 -> 59442 bytes",
+      ".gitignore line 2: __pycache__/",
+      ".gitignore line 3: *.py[cod]"
+    ]
+  },
+  {
+    "rule_number": 5,
+    "rule_title": "kitchensink/dsl.py, runner.py, state.py are sacred",
+    "severity": "advisory",
+    "message": "No edits to kitchensink/{dsl,runner,state}.py — sacred files untouched. Confirmed clean.",
+    "evidence": [
+      "git diff HEAD~1 HEAD --stat | grep -i 'kitchensink/' -> only .kitchensink/dossier.md (operator memory, not sacred core)"
     ]
   }
 ]

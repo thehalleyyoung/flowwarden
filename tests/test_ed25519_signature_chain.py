@@ -254,3 +254,85 @@ def test_cli_keygen_random_when_no_seed(tmp_path):
     sb = json.loads(b.read_text())["seed_hex"]
     assert sa != sb
     assert len(bytes.fromhex(sa)) == 32
+
+
+def test_long_chain_signatures_verify_and_each_link_is_unique():
+    """Numeric-stress chain: sign with 8 distinct signers; verify holds,
+    every signer DID is unique, every signature blob is unique, and every
+    `prev` link points exactly at the previous signature."""
+    att = _make_attestation("run-stress")
+    keys = [SignerKey.generate(seed=bytes([i + 1]) * 32) for i in range(8)]
+    for k in keys:
+        sign_attestation_ed25519(att, k)
+    chain = att.signature_chain
+    assert len(chain) == 8
+    dids = [e["signer"] for e in chain]
+    sigs = [e["sig"] for e in chain]
+    assert len(set(dids)) == 8
+    assert len(set(sigs)) == 8
+    # First link has no prev; each later link's prev equals previous sig.
+    assert chain[0]["prev"] is None
+    for i in range(1, 8):
+        assert chain[i]["prev"] == chain[i - 1]["sig"], i
+    assert verify_attestation_ed25519(att) is True
+    # Each ed25519 sig blob is exactly 64 bytes -> 128 hex chars after prefix.
+    for s in sigs:
+        assert s.startswith("ed25519:")
+        assert len(s) - len("ed25519:") == 128, s
+
+
+def test_ed25519_signing_is_deterministic_per_seed():
+    """RFC 8032 Ed25519 signatures are deterministic — signing the same
+    message under the same seed twice must produce byte-identical sigs."""
+    sk = bytes.fromhex(RFC_VECTORS[1][0])
+    msg = b"deterministic-payload-\x00\x01\x02"
+    sig_a = ed25519.sign(msg, sk)
+    sig_b = ed25519.sign(msg, sk)
+    assert sig_a == sig_b
+    # Sig is exactly 64 bytes per RFC 8032.
+    assert len(sig_a) == 64
+    # A 1-byte mutation in the message must yield a DIFFERENT 64-byte sig.
+    sig_c = ed25519.sign(msg + b"!", sk)
+    assert len(sig_c) == 64
+    assert sig_c != sig_a
+    # Hamming distance between two distinct sigs must be substantial
+    # (>= 32 bits flipped) — Ed25519 has strong avalanche.
+    diff_bits = sum(bin(x ^ y).count("1") for x, y in zip(sig_a, sig_c))
+    assert diff_bits >= 32, diff_bits
+
+
+def test_did_key_encoding_length_bounds():
+    """A did:key for an Ed25519 pubkey must fall within tight length
+    bounds derived from base58btc(2-byte multicodec + 32-byte pubkey)."""
+    pks = [bytes([i]) * 32 for i in range(1, 9)]
+    dids = [did_key_from_pubkey(pk) for pk in pks]
+    for did, pk in zip(dids, pks):
+        assert did.startswith("did:key:z6Mk")
+        # base58 of 34 bytes is between 44 and 47 chars; with 'did:key:z'
+        # prefix (9 chars) total length lies in [53, 56].
+        assert 53 <= len(did) <= 56, (did, len(did))
+        assert pubkey_from_did_key(did) == pk
+    # All 8 distinct pubkeys must yield 8 distinct DIDs.
+    assert len(set(dids)) == 8
+
+
+def test_chain_growth_is_strictly_linear():
+    """Signing N times must produce a chain of length exactly N, with
+    each new entry linking back to the prior sig (prev pointer chain)."""
+    att = _make_attestation("run-linear")
+    sigs_seen: list[str] = []
+    for i in range(1, 6):
+        k = SignerKey.generate(seed=bytes([0x10 + i]) * 32)
+        sign_attestation_ed25519(att, k)
+        assert len(att.signature_chain) == i
+        new_entry = att.signature_chain[-1]
+        if i == 1:
+            assert new_entry["prev"] is None
+        else:
+            assert new_entry["prev"] == sigs_seen[-1]
+        sigs_seen.append(new_entry["sig"])
+    assert verify_attestation_ed25519(att) is True
+    # All 5 sigs unique; each is the standard 64-byte Ed25519 sig.
+    assert len(set(sigs_seen)) == 5
+    for s in sigs_seen:
+        assert len(s) - len("ed25519:") == 128

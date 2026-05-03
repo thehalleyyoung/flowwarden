@@ -296,3 +296,26 @@ def test_existing_fixture_policy_still_parses():
     assert cond_rule.condition.value == "acme"
     # Config still extractable.
     assert pol.get_config("embedding_theta", task="customer-support") == 0.78
+
+
+def test_policy_dsl_dict_roundtrip_preserves_rule_count_at_scale():
+    """Numeric-stress: parse a 30-rule policy, round-trip through dict
+    and JSON, and assert exact rule preservation plus byte-stable JSON."""
+    import json
+    rules = []
+    for i in range(30):
+        rules.append(
+            f"forbid label(pii_{i}) flow_to tool(send_email) where "
+            f"coverage >= {(i % 10) / 10:.2f}."
+        )
+    src = "\n".join(rules)
+    pol = parse_policy(src)
+    assert len(pol.rules) == 30
+    s1 = json.dumps(pol.to_dict(), sort_keys=True)
+    pol2 = Policy.from_dict(json.loads(s1))
+    assert len(pol2.rules) == 30
+    s2 = json.dumps(pol2.to_dict(), sort_keys=True)
+    assert s1 == s2
+    # Each rule serialises to roughly the same size; the whole blob must
+    # be substantively larger than the per-rule baseline.
+    assert len(s1) >= 30 * 60, len(s1)

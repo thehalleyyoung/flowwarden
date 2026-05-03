@@ -286,6 +286,18 @@ def test_mcp_adapter_full_pipeline():
     # was blocked BEFORE call_tool fired (policy fires pre-call).
     called_names = [c[0] for c in client.calls]
     assert called_names == ["lookup_customer"]
+    # Numeric-threshold bounds: exactly 1 transport call, exactly 2 bindings,
+    # the lookup record carries the SSN payload (≥30 chars, ≥2 dashes).
+    assert len(client.calls) == 1
+    assert len(bindings) == 2
+    assert len(record) >= 30
+    assert record.count("-") >= 2
+    # Provenance graph must show 2 tool_call nodes; exactly 1 forbidden.
+    nodes = [n for n in run.graph.nodes if n.kind == "tool_call"]
+    assert len(nodes) == 2
+    forbidden = [n for n in nodes if n.policy_decision == "FORBID"]
+    assert len(forbidden) == 1
+    assert forbidden[0].name == "send_email"
 
 
 def test_mcp_adapter_supports_only_filter():
