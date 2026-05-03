@@ -31,6 +31,61 @@ def current_run() -> "AgentRun | None":
     return _current_run.get()
 
 
+def _redaction_sentinel(labels: LabelSet) -> str:
+    """Return the user-visible placeholder for a redacted span.
+
+    Stable, machine-parseable form used in tool-arg redaction, LLM-prompt
+    redaction, and run-log preview lines so downstream auditors can grep
+    for ``[REDACTED:`` and recover what label removed which span.
+    """
+    names = ",".join(sorted(l.name for l in labels)) if labels else "label"
+    return f"[REDACTED:{names}]"
+
+
+def redact_value(value: Any, tainted: dict[str, LabelSet]) -> tuple[Any, list[dict[str, Any]]]:
+    """Redact every tainted substring in ``value`` recursively.
+
+    ``tainted`` maps known tainted strings (typically the bytes returned
+    by an upstream ``@tool``) to the LabelSet they carry. Returns the
+    redacted value plus a list of per-substring redaction records so the
+    caller can attribute each redaction back to a label/source for the
+    run-log and provenance graph.
+    """
+    records: list[dict[str, Any]] = []
+
+    # Process longer taints first so that a short taint that is a
+    # substring of a longer one (e.g. "Doe" vs "Jane Doe") cannot
+    # leave a partial leak after the longer span is replaced.
+    _ordered_taints = sorted(tainted.items(), key=lambda kv: -len(kv[0]))
+
+    def _go(v: Any) -> Any:
+        if isinstance(v, str):
+            redacted = v
+            for taint, labels in _ordered_taints:
+                if not taint or taint not in redacted:
+                    continue
+                sentinel = _redaction_sentinel(labels)
+                count = redacted.count(taint)
+                redacted = redacted.replace(taint, sentinel)
+                records.append({
+                    "labels": sorted(l.name for l in labels),
+                    "bytes_removed": len(taint) * count,
+                    "occurrences": count,
+                    "replacement": sentinel,
+                })
+            return redacted
+        if isinstance(v, dict):
+            return {k: _go(item) for k, item in v.items()}
+        if isinstance(v, list):
+            return [_go(item) for item in v]
+        if isinstance(v, tuple):
+            return tuple(_go(item) for item in v)
+        return v
+
+    out = _go(value)
+    return out, records
+
+
 class FlowViolation(RuntimeError):
     def __init__(self, rule: Rule, *, source: str, sink: str, labels: LabelSet, via: list[str]) -> None:
         self.rule = rule
@@ -60,6 +115,7 @@ class AgentRun:
     policy_version: str = "policy.fw@v0"
     decisions: list[dict[str, Any]] = field(default_factory=list)
     last_tool_labels: dict[str, LabelSet] = field(default_factory=dict)
+    redactions: list[dict[str, Any]] = field(default_factory=list)
     _last_tool_node_id: str | None = None
     _node_counter: int = 0
     _step_counter: int = 0
@@ -112,6 +168,7 @@ class AgentRun:
         # An ALLOW rule that explicitly matches negates a FORBID with same labels.
         forbid_rules = [(r, d) for r, d in verdicts if d == Decision.FORBID]
         allow_rules = [(r, d) for r, d in verdicts if d == Decision.ALLOW]
+        redact_rules = [(r, d) for r, d in verdicts if d == Decision.REDACT]
         for rule, _ in forbid_rules:
             self.decisions.append({"rule": str(rule), "fired": True, "decision": "FORBID"})
             step = self._next_step()
@@ -163,16 +220,73 @@ class AgentRun:
                 decision="ALLOW",
             )
 
-        result = spec.fn(*args, **kwargs)
-        labels_out = spec.labels_for_result(args, kwargs, result)
+        # ---- redaction path ------------------------------------------------
+        # No FORBID matched, but one or more REDACT rules did. Strip every
+        # tainted span whose labels match a redact-rule's label predicate
+        # from the args/kwargs before the tool actually runs. The tool sees
+        # ``[REDACTED:pii]`` placeholders instead of the raw bytes.
+        call_args, call_kwargs = args, kwargs
+        applied_redactions: list[dict[str, Any]] = []
+        if redact_rules:
+            redact_label_filter: list = [r.label for r, _ in redact_rules]
+            tainted = {
+                text: lbls
+                for text, lbls in self.last_tool_labels.items()
+                if any(pred is None or pred.matches(lbls) for pred in redact_label_filter)
+            }
+            if tainted:
+                new_args, recs_a = redact_value(list(args), tainted)
+                new_kwargs, recs_k = redact_value(dict(kwargs), tainted)
+                call_args = tuple(new_args)
+                call_kwargs = new_kwargs
+                applied_redactions = recs_a + recs_k
+                for rule, _ in redact_rules:
+                    self.decisions.append({"rule": str(rule), "fired": True, "decision": "REDACT"})
+                    self.runlog.append(
+                        event="decision",
+                        step=self._next_step(),
+                        rule=str(rule),
+                        rule_line=rule.line,
+                        fired=True,
+                        decision="REDACT",
+                    )
+                if applied_redactions:
+                    total_bytes = sum(r["bytes_removed"] for r in applied_redactions)
+                    record = {
+                        "node_id": node_id,
+                        "sink_kind": "tool",
+                        "sink_name": spec.name,
+                        "rules": [str(r) for r, _ in redact_rules],
+                        "rule_lines": [r.line for r, _ in redact_rules],
+                        "redacted_spans": applied_redactions,
+                        "bytes_removed": total_bytes,
+                    }
+                    self.redactions.append(record)
+                    self.runlog.append(
+                        event="redaction",
+                        step=self._next_step(),
+                        node_id=node_id,
+                        sink_kind="tool",
+                        sink_name=spec.name,
+                        bytes_removed=total_bytes,
+                        spans=applied_redactions,
+                    )
 
+        result = spec.fn(*call_args, **call_kwargs)
+        # Result-side labels: when redaction stripped every tainted span on
+        # the way in, the call cannot be considered to carry those labels
+        # forward. Tools whose ``returns=`` declares fresh labels still get
+        # them; only the inherited input labels are dropped.
+        labels_out = spec.labels_for_result(call_args, call_kwargs, result)
+
+        decision_str = "REDACT" if applied_redactions else ("ALLOW" if not forbid_rules else "FORBID")
         node = ProvenanceNode(
             id=node_id,
             kind="tool_call",
             name=spec.name,
             labels_in=labels_in,
             labels_out=labels_out,
-            policy_decision="ALLOW" if not forbid_rules else "FORBID",
+            policy_decision=decision_str,
         )
         self.graph.add_node(node)
         if self._last_tool_node_id:
@@ -187,7 +301,7 @@ class AgentRun:
             name=spec.name,
             labels_in=sorted(l.name for l in labels_in),
             labels_out=sorted(l.name for l in labels_out),
-            policy_decision="ALLOW",
+            policy_decision=decision_str,
             result_preview=result_preview,
             byte_range=byte_range,
         )
@@ -197,9 +311,22 @@ class AgentRun:
         return result
 
     def _label_of_value(self, value: Any) -> LabelSet:
-        if isinstance(value, str) and value in self.last_tool_labels:
+        """Return the join of all known taint labels carried by ``value``.
+
+        Matches values that are exactly a previously-labelled tool output
+        AND values that *contain* a labelled output as a substring (so a
+        composed prompt like ``f"refund: {record}"`` still carries the
+        record's labels into the next sink).
+        """
+        if not isinstance(value, str):
+            return LabelSet()
+        if value in self.last_tool_labels:
             return self.last_tool_labels[value]
-        return LabelSet()
+        joined = LabelSet()
+        for taint, lbls in self.last_tool_labels.items():
+            if taint and taint in value:
+                joined = joined.join(lbls)
+        return joined
 
     # --- LLM calls --------------------------------------------------------
 
@@ -222,7 +349,84 @@ class AgentRun:
         node_id = self._new_id("l")
         if labelled_inputs is None:
             labelled_inputs = [(text, labels) for text, labels in self.last_tool_labels.items() if text in prompt]
-        marked, _ = embed_markers(prompt, labelled_inputs, sidechannel=self.sidechannel)
+        labelled_inputs = list(labelled_inputs)
+
+        # ---- redaction at the LLM sink ------------------------------------
+        # Evaluate redact rules whose sink matches ``llm_call(*)`` against
+        # the join of all currently-labelled spans. Any span whose labels
+        # match a redact predicate is replaced by ``[REDACTED:...]`` in
+        # the prompt before either marker insertion or the rewriter call.
+        prompt_for_llm = prompt
+        applied_redactions: list[dict[str, Any]] = []
+        kept_inputs: list[tuple[str, LabelSet]] = []
+        if labelled_inputs:
+            joined = LabelSet()
+            for _, lbls in labelled_inputs:
+                joined = joined.join(lbls)
+            verdicts = self.policy.evaluate_flow(
+                joined, kind="llm_call", name=model, ctx={"llm": {"model": model}}
+            )
+            forbid_rules = [(r, d) for r, d in verdicts if d == Decision.FORBID]
+            redact_rules = [(r, d) for r, d in verdicts if d == Decision.REDACT]
+            if forbid_rules:
+                rule, _ = forbid_rules[0]
+                self.decisions.append({"rule": str(rule), "fired": True, "decision": "FORBID"})
+                self.runlog.append(
+                    event="decision", step=self._next_step(),
+                    rule=str(rule), rule_line=rule.line,
+                    fired=True, decision="FORBID",
+                )
+                self.runlog.append(
+                    event="violation", step=self._next_step(),
+                    rule_line=rule.line, sink=f"llm:{model}",
+                    labels=sorted(l.name for l in joined),
+                )
+                raise FlowViolation(
+                    rule, source="<llm_input>", sink=f"llm:{model}",
+                    labels=joined, via=[self._last_tool_node_id or ""],
+                )
+            if redact_rules:
+                preds = [r.label for r, _ in redact_rules]
+                for text, lbls in labelled_inputs:
+                    if any(p is None or p.matches(lbls) for p in preds) and text in prompt_for_llm:
+                        sentinel = _redaction_sentinel(lbls)
+                        count = prompt_for_llm.count(text)
+                        prompt_for_llm = prompt_for_llm.replace(text, sentinel)
+                        applied_redactions.append({
+                            "labels": sorted(l.name for l in lbls),
+                            "bytes_removed": len(text) * count,
+                            "occurrences": count,
+                            "replacement": sentinel,
+                        })
+                    else:
+                        kept_inputs.append((text, lbls))
+                for rule, _ in redact_rules:
+                    self.decisions.append({"rule": str(rule), "fired": True, "decision": "REDACT"})
+                    self.runlog.append(
+                        event="decision", step=self._next_step(),
+                        rule=str(rule), rule_line=rule.line,
+                        fired=True, decision="REDACT",
+                    )
+                if applied_redactions:
+                    total = sum(r["bytes_removed"] for r in applied_redactions)
+                    self.redactions.append({
+                        "node_id": node_id,
+                        "sink_kind": "llm",
+                        "sink_name": model,
+                        "rules": [str(r) for r, _ in redact_rules],
+                        "rule_lines": [r.line for r, _ in redact_rules],
+                        "redacted_spans": applied_redactions,
+                        "bytes_removed": total,
+                    })
+                    self.runlog.append(
+                        event="redaction", step=self._next_step(),
+                        node_id=node_id, sink_kind="llm",
+                        sink_name=model, bytes_removed=total,
+                        spans=applied_redactions,
+                    )
+                labelled_inputs = kept_inputs
+
+        marked, _ = embed_markers(prompt_for_llm, labelled_inputs, sidechannel=self.sidechannel)
 
         rewriter = rewrite or (lambda x: x)
         raw_response = rewriter(marked)

@@ -1,129 +1,125 @@
-# Layer 3 Refiner — final implementation plan
+# Layer 3 Refiner — Implementation-Ready Spec
 
 ## Citations
-- Adopts the **Layer 2** synthesis wholesale (tokenizer + recursive
-  descent base from **Proposer 2**, label algebra from **Proposer 1**,
-  propagate / numeric conditions / JSON round-trip from **Proposer 3**).
-- Adds depth in three places L2 only sketched:
-  1. Concrete tokenizer regex table & keyword set.
-  2. Worked-out `combine_decisions` precedence and integration with
-     existing `runtime/__init__.py` (read-only — we expose the helper
-     and wire it lazily so the runtime keeps its current behaviour
-     until it opts in).
-  3. Concrete back-compat shims so zero existing tests change.
+- **Primary structure:** Layer 2 refiner (`_moa/layer2_refiner.md`),
+  which itself selected Proposer 1's IDF + calibration framing
+  (`_moa/layer1_proposer1.md`).
+- **Span chunking** integrated from Proposer 2 (`_moa/layer1_proposer2.md`).
+- **Backend protocol** integrated, in minimal form, from Proposer 3
+  (`_moa/layer1_proposer3.md`).
+- **Adjustments at this layer** (deeper than L2):
+  1. Add a *concrete* threshold-search algorithm (not just a sweep)
+     for `recommend_threshold` — bisection on a sorted unique-cosine
+     candidate set, not a fixed grid (more accurate, no need to
+     guess granularity).
+  2. Move bench-corpus loading into `calibration.load_corpus` and
+     reuse it from BOTH `cli.bench-semantic` and `cli.calibrate-semantic`
+     (de-dup).
+  3. Use `functools.lru_cache` on `_default_idf_weights()` so the
+     bundled-corpus IDF is computed at most once per process.
+  4. Expose `EmbeddingBackend`, `HashedNGramBackend`, `fit_idf`,
+     `CalibrationReport`, `CalibrationPoint`, `sweep`,
+     `recommend_threshold` from `flowwarden/__init__.py`.
 
-## Tokenizer table (final)
+## Concrete API (to be implemented verbatim)
 
-| pattern | kind |
-|---|---|
-| `r"#[^\n]*"` | (skipped) |
-| `r"\s+"` | (skipped) |
-| `r"\."` | `DOT` |
-| `r","` | `COMMA` |
-| `r"\("` | `LPAREN` |
-| `r"\)"` | `RPAREN` |
-| `r"\["` | `LBRACK` |
-| `r"\]"` | `RBRACK` |
-| `r"=="` | `OP` (`==`) |
-| `r"!="` | `OP` (`!=`) |
-| `r">="` | `OP` (`>=`) |
-| `r"<="` | `OP` (`<=`) |
-| `r">"`  | `OP` (`>`) |
-| `r"<"`  | `OP` (`<`) |
-| `r"="`  | `EQUALS` |
-| `r"\*"` | `STAR` |
-| `r'"[^"]*"'` | `STRING` |
-| `r"-?\d+(?:\.\d+)?"` | `NUMBER` |
-| `r"[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*"` | `IDENT` (later promoted to keyword) |
-
-Keyword set (case-sensitive lower):
-`forbid`, `allow`, `redact`, `require`, `config`, `label`, `sink`,
-`tool`, `llm_call`, `flow_to`, `where`, `at`, `for`, `task`, `and`,
-`or`, `not`, `in`, `if`, `propagate`, `to_output`, `true`, `false`,
-`provenance_coverage`, `attestation`, `signed`.
-
-## Decision precedence helper
-
+### `flowwarden/embedding.py` additions
 ```python
-def combine_decisions(decisions: list[tuple[Rule, Decision]]) -> Decision:
-    order = {Decision.FORBID: 3, Decision.REDACT: 2,
-             Decision.ALLOW: 1}
-    if not decisions:
-        return Decision.ALLOW          # default permit, matching today's runtime
-    return max((d for _, d in decisions), key=lambda d: order.get(d, 0))
+class EmbeddingBackend(Protocol):
+    name: str
+    dim: int
+    default_threshold: float
+    def embed(self, text: str) -> tuple[float, ...]: ...
+
+@dataclass(frozen=True)
+class HashedNGramBackend:
+    name: str = "hashed-ngram"
+    dim: int = EMBED_DIM
+    default_threshold: float = DEFAULT_THRESHOLD
+    idf: Mapping[int, float] | None = None
+    def embed(self, text: str) -> tuple[float, ...]: ...
+
+def fit_idf(documents: Iterable[str]) -> dict[int, float]:
+    """Smoothed log-IDF per hash bucket: log((N+1)/(df+1)) + 1."""
+
+def _default_idf_weights() -> dict[int, float]:
+    """Lazily-fitted IDF over the bundled benchmark corpus (cached)."""
+
+# embedding_label_recovery / hits gain:
+#   backend: EmbeddingBackend | None = None,
+#   chunk_chars: int | None = 160,
+# Defaults preserve existing behaviour exactly.
 ```
 
-The runtime does not need to call this for the existing tests
-(the runtime computes its own forbid-wins logic), but exposing it
-makes the policy module the single source of truth for future
-callers and is covered by a new unit test.
-
-## Back-compat shims
-
+### `flowwarden/calibration.py` (new)
 ```python
-LabelPredicate = AtomLabel        # alias; old tests instantiate via parser
+@dataclass(frozen=True)
+class CalibrationPoint:
+    threshold: float
+    tp: int; fp: int; fn: int; tn: int
+    @property
+    def recall(self) -> float: ...
+    @property
+    def precision(self) -> float: ...
+    @property
+    def f1(self) -> float: ...
+    def to_dict(self) -> dict: ...
+
+@dataclass(frozen=True)
+class CalibrationReport:
+    backend_name: str
+    points: tuple[CalibrationPoint, ...]
+    @property
+    def best_f1(self) -> CalibrationPoint: ...
+    def best_for_recall(self, floor: float) -> CalibrationPoint | None: ...
+    def to_dict(self) -> dict: ...
+
+def load_corpus(path: str | Path | None = None) -> list[dict]: ...
+
+def _candidate_thresholds(corpus, backend) -> list[float]:
+    """Unique sentence-vs-span cosines, sorted descending — exact
+    Pareto frontier with no grid-quantisation error."""
+
+def sweep(corpus, backend=None, thresholds=None) -> CalibrationReport: ...
+
+def recommend_threshold(
+    corpus, target_recall=0.92, backend=None
+) -> tuple[float, CalibrationPoint]:
+    """Highest-precision threshold on the Pareto frontier whose
+    recall meets the floor. Raises ValueError if unreachable."""
 ```
 
-`AtomLabel.__init__(name, attrs=None)` keeps the old positional
-signature. `Rule.label` typed `LabelExpr | None`; `AtomLabel` *is*
-a `LabelExpr` so existing accessors `.name`, `.attrs` keep working.
-
-## Public API additions
-
-- `class PolicySyntaxError(SyntaxError)` — `line`, `col`,
-  `source_line`, `expected`, `got`. Plain `SyntaxError` subclass so
-  `pytest.raises(SyntaxError)` in existing tests still passes.
-- `LabelExpr`, `AtomLabel`, `AndExpr`, `OrExpr`, `NotExpr`.
-- `PropagateExpr` dataclass (`label_name`, `to_output`).
-- `Decision.REDACT` (already enumerated in the file).
-- `Policy.to_dict()`, `Policy.from_dict(d)`.
-- `Policy.evaluate_flow(..., markers_preserved=frozenset())`.
-- `combine_decisions(decisions)`.
-
-All re-exported from `flowwarden/__init__.py` only as needed by
-new tests; we will not pollute the top-level namespace beyond what
-the README already advertises.
-
-## Test plan (final)
-
-New file: `tests/test_policy_dsl_v1.py`. ~12 cases:
-
-1. `label(pii) and label(tenant=acme)` — AND.
-2. `label(pii) or label(secret)` — OR.
-3. `not label(redacted)` — NOT.
-4. Precedence: `not label(a) or label(b)` parses as
-   `OrExpr(NotExpr(a), b)`.
-5. `redact label(pii) flow_to tool(send_email)` →
-   `Decision.REDACT` from `evaluate_flow`.
-6. PolicySyntaxError carries non-zero `col` and a caret in `str()`.
-7. Numeric `where coverage >= 0.75`.
-8. Set `where tool.name in ["a","b"]`.
-9. `propagate(label=pii) to_output` — allow-rule honoured only when
-   `markers_preserved={"pii"}`.
-10. `Policy.to_dict()` ↔ `Policy.from_dict()` round-trip preserves
-    rule count, kinds, and rule string representations.
-11. `combine_decisions` precedence forbid > redact > allow.
-12. Back-compat: existing fixture `policy.fw` parses identically
-    (rule count, decision evaluations) under the new parser.
-
-All existing tests remain green untouched.
+### `flowwarden/cli.py` — `calibrate-semantic` subcommand
+```
+flowwarden calibrate-semantic
+  [--corpus PATH]            default = bundled
+  [--backend NAME]           default = "hashed-ngram"
+  [--use-idf]                fit IDF from corpus (or use bundled-default)
+  [--target-recall FLOAT]    default = 0.92
+  [--write-results PATH]
+  [--cases]                  include per-case detail
+Exit 0 on success, 1 if target unreachable.
+Stdout: JSON {"backend": ..., "best_f1": {...}, "recommended": {...},
+              "points": [...], "cases": [...] (optional)}
+```
 
 ## Implementation order
-1. Add new types (`Token`, `TokenKind`, `PolicySyntaxError`,
-   `LabelExpr` + subtypes, `PropagateExpr`).
-2. Tokenizer.
-3. Parser.
-4. Update `Rule`, `Policy`, `evaluate_flow` for new fields and
-   `markers_preserved`.
-5. JSON round-trip.
-6. `combine_decisions`.
-7. Add `tests/test_policy_dsl_v1.py`.
-8. Run `pytest -x -q` until green.
+1. Add `EmbeddingBackend` Protocol + `HashedNGramBackend` dataclass to
+   `embedding.py`. Refactor module-level `embed()` to delegate.
+2. Add `fit_idf` + cached `_default_idf_weights`.
+3. Add `chunk_chars` + chunking logic to `embedding_label_recovery`
+   and `hits`.
+4. Create `flowwarden/calibration.py` with the API above.
+5. Wire `calibrate-semantic` CLI subcommand.
+6. Update `flowwarden/__init__.py` exports.
+7. Add `tests/test_calibration.py` with the six tests from L2 plus
+   one additional test pinning `recommend_threshold`'s exact behaviour
+   on the bundled corpus (regression anchor for future tuning).
+8. Run full test suite — must pass green.
 
-## Why this structure (vs. average of all 3)
-A pure average would have produced three loosely connected patches.
-By picking P2's parser as load-bearing spine and *integrating* P1's
-algebra and P3's clauses into it as ASTs, the file stays one
-coherent module with a single grammar and one error type, instead
-of three layered regex hacks. This satisfies the runbook 9a193f
-preference for replacing GOFAI regex pyramids with structured code.
+## Acceptance gates
+- `pytest -x -q` → all tests pass.
+- New CLI subcommand returns recall ≥ 0.92 with default settings.
+- IDF-weighted backend gives `precision_at_recall_092_idf >=
+  precision_at_recall_092_uniform` on the bundled corpus.
+- No deletions in `embedding.py`; no API regressions.

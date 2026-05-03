@@ -1,1 +1,43 @@
-
+{
+  "tools": 8,
+  "depth": 3,
+  "seed": 7,
+  "total_segments": 24,
+  "results": [
+    {
+      "perturbation": "identity",
+      "segments": 24,
+      "marker_preservation": 1.0,
+      "approx_recovery": 0.0,
+      "total_recovery": 1.0
+    },
+    {
+      "perturbation": "paraphrase",
+      "segments": 24,
+      "marker_preservation": 1.0,
+      "approx_recovery": 0.0,
+      "total_recovery": 1.0
+    },
+    {
+      "perturbation": "interleave",
+      "segments": 24,
+      "marker_preservation": 1.0,
+      "approx_recovery": 0.0,
+      "total_recovery": 1.0
+    },
+    {
+      "perturbation": "strip_markers",
+      "segments": 24,
+      "marker_preservation": 0.0,
+      "approx_recovery": 1.0,
+      "total_recovery": 1.0
+    },
+    {
+      "perturbation": "truncate_30",
+      "segments": 24,
+      "marker_preservation": 0.0,
+      "approx_recovery": 0.0,
+      "total_recovery": 0.0
+    }
+  ]
+}

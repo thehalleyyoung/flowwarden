@@ -12,5 +12,8 @@ dependencies = []
 [tool.setuptools.packages.find]
 include = ["flowwarden*"]
 
+[tool.setuptools.package-data]
+flowwarden = ["policies/*.fw"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

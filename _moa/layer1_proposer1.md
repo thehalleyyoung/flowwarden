@@ -1,49 +1,61 @@
-# Proposer 1 — Compositional label predicates
+# Proposer 1 — IDF-Weighted Sentence Embedding (statistical framing)
 
-## Target
-`flowwarden/policy.py`
+## Target module
+`flowwarden/embedding.py` — the semantic-propagation fallback used when
+markers are stripped by an LLM rewrite.
 
-## Framing
-The current `LabelPredicate` is one-shot: `label(NAME)` or `label(NAME=VALUE)`.
-Real policies need boolean composition: "forbid PII *and* tenant=acme",
-"forbid PII *or* secret to send_email", "allow not-redacted flows".
+## One-line thesis
+The current backend gives every n-gram equal weight. That hurts
+precision (common English n-grams like `" the"`, `"tion"`, `"ing "`
+inflate cosine on unrelated text) AND recall (label-bearing rare
+tokens like `sk-live-9f3a2b1c8d7e` carry the same weight as `" of "`).
+**Add corpus-derived IDF weighting and a calibration utility.**
 
-## Proposal
-Extend `LabelPredicate` into an algebra:
+## What changes
 
-```
-LabelExpr := AtomLabel
-           | NotExpr
-           | AndExpr
-           | OrExpr
+1. **`flowwarden/embedding.py`** — additive surface, no breaking change:
+   - New `fit_idf(documents: Iterable[str]) -> dict[int, float]` —
+     compute log((N+1)/(df+1))+1 per hash bucket.
+   - New `embed(text, *, idf: Mapping[int,float] | None = None)`
+     parameter; default `None` preserves behaviour.
+   - New `embedding_label_recovery(..., idf=None)` & `hits(..., idf=None)`.
+   - Constant `_DEFAULT_IDF` lazily loaded from the bundled corpus.
 
-AtomLabel := label(NAME) | label(NAME=VALUE) | label(*)
-```
+2. **`flowwarden/calibration.py`** (new) —
+   - `sweep(corpus, thresholds=...) -> list[CalibrationPoint]` returns
+     precision/recall/F1 per θ.
+   - `recommend_threshold(corpus, target_recall=0.92) -> float` picks
+     the highest-precision θ meeting the recall floor.
+   - `CalibrationReport` dataclass with `.best_f1`, `.best_for_recall`.
 
-Surface syntax (additive, backwards-compatible):
+3. **CLI** — new subcommand `flowwarden calibrate-semantic`
+   reusing the bench corpus, prints JSON sweep, optionally writes
+   `--write-results path.json`.
 
-```
-forbid label(pii) and label(tenant=acme) flow_to tool(send_email).
-forbid label(pii) or  label(secret)      flow_to llm_call(*).
-forbid not label(redacted)               flow_to tool(send_email).
-```
+4. **Tests** — `tests/test_calibration.py`:
+   - sweep monotonicity (recall non-increasing as θ rises);
+   - `recommend_threshold` returns a θ where actual recall ≥ floor;
+   - IDF embedding gives strictly higher precision than uniform on
+     the bundled corpus when paired with the same recall floor;
+   - CLI returns JSON with `best_f1`, `points: [...]`.
 
-Implementation:
-1. New `LabelExpr` ABC with `matches(labels)`; concrete classes
-   `AtomLabel`, `AndExpr`, `OrExpr`, `NotExpr`.
-2. Pratt-style mini-parser for the label-expression slice, called
-   from the existing line walker before `flow_to`. Operator
-   precedence: `not` > `and` > `or`.
-3. `Rule.label` typed as `LabelExpr | None`.
-4. Pretty-printer round-trips so `str(rule)` is stable.
+## Why this framing
 
-## Tests to add
-- `label(pii) and label(tenant=acme)` matches only when both present.
-- `label(pii) or label(secret)` triggers on either.
-- `not label(redacted)` matches when `redacted` absent.
-- Operator precedence: `not a or b` == `(not a) or b`.
+Information-flow taint is fundamentally a **rare-token** problem —
+the things that matter (account numbers, API keys, SSNs, internal
+codenames) are rare in general English but dense in tainted
+fragments. IDF inverts the frequency prior so those rare tokens
+dominate cosine, exactly the inductive bias we want.
 
-## Why this
-GOFAI smell: we already have a hand-rolled regex picking the *first*
-label() out of a line. Extending it to compose is the natural
-direction and unlocks the policy expressiveness the README claims.
+## Risks & mitigations
+- IDF over a 25-row corpus is noisy → fit IDF over both rewrites
+  AND tool_outputs; floor df at 1.
+- Could destabilise existing thresholds → keep `idf=None` default;
+  only opt-in callers see the new behaviour; pin existing tests.
+
+## Files touched (estimated)
+- `flowwarden/embedding.py` (+~80 LOC additive)
+- `flowwarden/calibration.py` (new, ~120 LOC)
+- `flowwarden/cli.py` (+~50 LOC, new subcommand)
+- `flowwarden/__init__.py` (+~10 LOC exports)
+- `tests/test_calibration.py` (new, ~150 LOC)

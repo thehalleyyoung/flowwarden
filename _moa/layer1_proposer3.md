@@ -1,57 +1,74 @@
-# Proposer 3 — Allow-clauses, derive rules, numeric conditions, JSON
+# Proposer 3 — Pluggable Backend + Sentence-Transformer Hook (architecture framing)
 
-## Target
-`flowwarden/policy.py`
+## Target module
+`flowwarden/embedding.py`
 
-## Framing
-The README's grammar promises three pieces v0 silently drops:
+## One-line thesis
+The current module hard-codes the hashed-n-gram backend and bakes the
+threshold (`0.40`) into module-level state. The README explicitly
+says a real sentence-transformer would use θ=0.78. **Refactor the
+module into a pluggable backend protocol** with the hashed-ngram
+backend as the default, and add a `SentenceTransformerBackend` (lazy
+import, no hard dep) selectable via env var or policy DSL setting.
 
-1. `allow LABEL flow_to SINK if propagate(label=X) to_output` — an
-   allow-rule conditional on the LLM rewrite preserving a marker.
-2. Conditions richer than `==`/`!=` on string values
-   (numeric `<`, `<=`, `>`, `>=`, `in [list]`).
-3. Round-trip serialisation: parse → JSON → parse, so policies can
-   ship inside the `ProvenanceAttestation` for auditor replay.
+## What changes
 
-## Proposal
+1. **Backend protocol** in `flowwarden/embedding.py`:
+   ```python
+   class EmbeddingBackend(Protocol):
+       name: str
+       dim: int
+       default_threshold: float
+       def embed(self, text: str) -> tuple[float, ...]: ...
+   ```
 
-### 1. `propagate` clause
-Extend `Rule` with `propagate: PropagateExpr | None`.
-```
-PropagateExpr := propagate(label=NAME) [to_output]
-```
-At evaluate time `evaluate_flow` accepts a kwarg
-`markers_preserved: set[str]`; an `allow` rule with a propagate
-clause is *only* honoured when its required label name is in that
-set.
+2. **Backends shipped:**
+   - `HashedNGramBackend` — current behaviour (default, no deps).
+   - `SentenceTransformerBackend` — wraps `sentence-transformers`
+     `gte-small` lazily; raises `BackendUnavailable` if package
+     missing. `default_threshold = 0.78` per README.
+   - `CompositeBackend` — average of N backends (for ensembling).
 
-### 2. Numeric / set conditions
-`Condition.op` extended to: `==`, `!=`, `<`, `<=`, `>`, `>=`, `in`,
-`not in`. Values keep current `"string"` form, plus bare numbers
-and bracketed comma lists `["a","b"]`. `evaluate` coerces to float
-when both sides are numeric.
+3. **Backend registry & selection:**
+   - `register_backend(name, factory)` / `get_backend(name)`.
+   - `select_backend()` reads `FLOWWARDEN_EMBEDDING_BACKEND` env var,
+     falls back to `"hashed-ngram"`.
+   - All free functions (`embed`, `cosine`, `embedding_label_recovery`,
+     `hits`) accept `backend: EmbeddingBackend | None = None`.
+   - When `backend=None`, use the active default; this preserves
+     every existing test (they don't pass a backend).
 
-### 3. Derive rules (priority)
-`derive label(redacted) from tool(redactor).` — declares that a
-named tool *manufactures* a label on its outputs. Used by the
-runtime to seed labels without monkey-patching every tool factory.
+4. **Policy DSL hook:**
+   - Recognise a top-level `config embedding_backend = "<name>"`
+     directive in `flowwarden/policy.py` (parser already accepts
+     `config` lines per starter.fw); store on `Policy` as
+     `policy.embedding_backend`.
 
-### 4. JSON round-trip
-`Policy.to_dict()` / `Policy.from_dict()`. Each rule encodes its
-kind, label predicate, sink, condition, propagate, requirement.
-`Policy.to_dict()` is what the attestation embedder will pickle.
+5. **Tests** — `tests/test_embedding_backends.py`:
+   - default backend is `hashed-ngram`;
+   - `select_backend()` picks env-var override;
+   - `SentenceTransformerBackend.embed` raises `BackendUnavailable`
+     when `sentence_transformers` is not installed (XPASS-protected);
+   - composite embedding equals normalised mean of its constituents;
+   - policy `config embedding_backend = "hashed-ngram"` parses and
+     binds.
 
-## Tests to add
-- `propagate(label=pii) to_output` allow-rule blocks when markers
-  dropped.
-- `where coverage >= 0.75` numeric comparison.
-- `where tool.name in ["a","b"]` set membership.
-- `derive` rule triggers seeding in `evaluate_flow_with_derives`.
-- `Policy.to_dict()` round-trips through `Policy.from_dict()` and
-  parses the same set of rules.
+## Why this framing
 
-## Why this
-This proposal targets *semantic* gaps the regex parser silently
-skips. None of these can be added cleanly to the regex pyramid; they
-require an actual AST. So this proposal is best read as a sequel to
-proposer 2: assume a real parser, then add these clauses on top.
+flowwarden's value prop is **portability**: the same labels and the
+same policy must produce the same provenance graph regardless of
+which embedder is plugged in. A protocol/registry surface makes that
+contract explicit and lets the milestone-5 transformer drop in
+without touching any call site.
+
+## Risks
+- Adds indirection for callers — acceptable cost; the legacy
+  free-function API still works.
+- Lazy import path needs a stub for the test environment so
+  `BackendUnavailable` is exercised.
+
+## Files touched
+- `flowwarden/embedding.py` (~150 LOC restructure)
+- `flowwarden/policy.py` (+~15 LOC `embedding_backend` config field)
+- `flowwarden/__init__.py` (+~10 LOC exports)
+- `tests/test_embedding_backends.py` (new, ~140 LOC)

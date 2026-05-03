@@ -1,5 +1,5 @@
 {
   "patch_index": 0,
   "score": 1.0,
-  "reason": "All three candidates keep the 50-test suite green and produce a valid bench JSON containing the truncate_30 row. patch_0 (s[:30]) was selected because the perturbation name explicitly promises a 30-char truncation, so the literal cap is the most faithful, minimal repair; patch_1 (min(30,len(s))) is equivalent for len>=30 but adds a no-op min() call, and patch_2 (min(30,len(s)//2)) over-truncates short strings, weakening the perturbation."
+  "reason": "All three candidates leave the test suite at 108/108 passing. Tie broken on engineering merit: patch_0 fixes a real correctness bug (overlapping-substring redaction order: a short taint like 'Doe' redacted before 'Jane Doe' would leave a 'Jane [REDACTED:pii]' leak) by sorting taints by length-descending. patch_1 is a micro-optimization (precomputed sentinels) with no behavioural change. patch_2 extends redaction to bytes payloads, which is useful but speculative — no current test exercises bytes args at sinks, and the encode/decode round-trip risks corrupting non-utf8 binary. patch_0 is the minimal, surgical edit (5 LOC) that improves correctness on the very surface tests/test_redaction.py exercises. pytest -x -q after applying patch_0: 108 passed in 2.83s."
 }

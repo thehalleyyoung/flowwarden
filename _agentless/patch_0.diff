@@ -1,11 +1,19 @@
---- a/flowwarden/cli.py
-+++ b/flowwarden/cli.py
-@@ -211,7 +211,7 @@
-         "paraphrase": lambda s: f"Sure - {s} (end)",
-         "interleave": lambda s: s.replace("</fw:span>", "</fw:span> ", 1),
-         "strip_markers": strip_markers,
--        "truncate_30": lambda s: s[: max(30, len(s) // 2)],
-+        "truncate_30": lambda s: s[:30],
-     }
+--- _agentless/.runtime_orig.py	2026-05-02 21:20:23
++++ flowwarden/runtime/__init__.py	2026-05-02 21:20:38
+@@ -53,10 +53,15 @@
+     """
+     records: list[dict[str, Any]] = []
  
-     rows = []
++    # Process longer taints first so that a short taint that is a
++    # substring of a longer one (e.g. "Doe" vs "Jane Doe") cannot
++    # leave a partial leak after the longer span is replaced.
++    _ordered_taints = sorted(tainted.items(), key=lambda kv: -len(kv[0]))
++
+     def _go(v: Any) -> Any:
+         if isinstance(v, str):
+             redacted = v
+-            for taint, labels in tainted.items():
++            for taint, labels in _ordered_taints:
+                 if not taint or taint not in redacted:
+                     continue
+                 sentinel = _redaction_sentinel(labels)

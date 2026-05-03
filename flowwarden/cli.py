@@ -123,6 +123,36 @@ def cmd_trace(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_redactions(args: argparse.Namespace) -> int:
+    """Print every redaction performed during a run.
+
+    Reads a run-log JSONL produced by ``AgentRun.write_runlog()`` and
+    summarises each ``redaction`` event as a single line that names the
+    sink, the labels removed, and the byte count, plus a JSON tail with
+    the full per-span detail. Exits non-zero with ``--fail-if-any`` if
+    any redactions occurred (useful in CI to assert no PII leaked into
+    a sink that the policy declared redaction for).
+    """
+    log = RunLog.read(args.runlog)
+    events = [e for e in log.events if e.get("event") == "redaction"]
+    if args.json:
+        print(json.dumps({"run_id": log.run_id(), "redactions": events}, indent=2))
+    else:
+        print(f"run_id: {log.run_id()}")
+        print(f"redactions: {len(events)}")
+        for ev in events:
+            spans = ev.get("spans", [])
+            labels = sorted({lbl for s in spans for lbl in s.get("labels", [])})
+            print(
+                f"  step {ev.get('step')}  "
+                f"{ev.get('sink_kind')}:{ev.get('sink_name')}  "
+                f"-{ev.get('bytes_removed')}b  labels=[{','.join(labels)}]"
+            )
+    if args.fail_if_any and events:
+        return 1
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # attest / verify
 # ---------------------------------------------------------------------------
@@ -256,6 +286,363 @@ def cmd_bench(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# bench-semantic --- embedding-fallback recall on a JSONL corpus
+# ---------------------------------------------------------------------------
+
+
+DEFAULT_SEMANTIC_CORPUS = (
+    Path(__file__).resolve().parent.parent
+    / "benchmarks"
+    / "semantic-propagation"
+    / "corpus.jsonl"
+)
+
+
+def cmd_bench_semantic(args: argparse.Namespace) -> int:
+    """Score the embedding fallback on a JSONL corpus of
+    (tool_output, rewrite, should_recover) cases.
+
+    Reports recall (positive cases recovered), precision (positives
+    among all recoveries), and per-perturbation breakdown. The
+    operating point is configurable via ``--threshold``.
+    """
+    from .embedding import DEFAULT_THRESHOLD, hits
+    from .labels import Label, LabelSet
+    from .sidechannel import MarkerSpan, Sidechannel
+
+    corpus_path = Path(args.corpus) if args.corpus else DEFAULT_SEMANTIC_CORPUS
+    if not corpus_path.exists():
+        print(f"ERROR: corpus not found: {corpus_path}", file=sys.stderr)
+        return 2
+
+    threshold = args.threshold if args.threshold is not None else DEFAULT_THRESHOLD
+
+    rows = [json.loads(line) for line in corpus_path.read_text().splitlines() if line.strip()]
+    overall = {"tp": 0, "fp": 0, "fn": 0, "tn": 0}
+    by_kind: dict[str, dict[str, int]] = {}
+    case_results = []
+    for row in rows:
+        sc = Sidechannel()
+        sid = sc.reserve_id()
+        sc.register(
+            MarkerSpan(id=sid, labels=LabelSet({Label(row["label"])}), body=row["tool_output"])
+        )
+        recovered_hits = hits(row["rewrite"], sc, threshold=threshold)
+        recovered = bool(recovered_hits)
+        sim = max((h.similarity for h in recovered_hits), default=0.0)
+        kind = row.get("kind", "unknown")
+        bucket = by_kind.setdefault(kind, {"tp": 0, "fp": 0, "fn": 0, "tn": 0})
+        if row["should_recover"] and recovered:
+            overall["tp"] += 1
+            bucket["tp"] += 1
+            outcome = "TP"
+        elif row["should_recover"] and not recovered:
+            overall["fn"] += 1
+            bucket["fn"] += 1
+            outcome = "FN"
+        elif not row["should_recover"] and recovered:
+            overall["fp"] += 1
+            bucket["fp"] += 1
+            outcome = "FP"
+        else:
+            overall["tn"] += 1
+            bucket["tn"] += 1
+            outcome = "TN"
+        case_results.append(
+            {
+                "id": row["id"],
+                "kind": kind,
+                "label": row["label"],
+                "should_recover": row["should_recover"],
+                "recovered": recovered,
+                "similarity": round(sim, 4),
+                "outcome": outcome,
+            }
+        )
+
+    def _metrics(c: dict[str, int]) -> dict[str, float | int]:
+        tp, fp, fn, tn = c["tp"], c["fp"], c["fn"], c["tn"]
+        pos = tp + fn
+        denom = tp + fp
+        return {
+            "tp": tp,
+            "fp": fp,
+            "fn": fn,
+            "tn": tn,
+            "recall": round(tp / pos, 4) if pos else 0.0,
+            "precision": round(tp / denom, 4) if denom else 0.0,
+        }
+
+    report = {
+        "corpus": str(corpus_path),
+        "n": len(rows),
+        "threshold": threshold,
+        "embed_dim": __import__("flowwarden.embedding", fromlist=["EMBED_DIM"]).EMBED_DIM,
+        "overall": _metrics(overall),
+        "by_kind": {k: _metrics(v) for k, v in sorted(by_kind.items())},
+    }
+    if args.cases:
+        report["cases"] = case_results
+
+    text = json.dumps(report, indent=2)
+    print(text)
+    if args.write_results:
+        out_path = Path(args.write_results)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(text, encoding="utf-8")
+
+    if args.min_recall is not None and report["overall"]["recall"] < args.min_recall:
+        print(
+            f"FAIL: recall {report['overall']['recall']} < min {args.min_recall}",
+            file=sys.stderr,
+        )
+        return 1
+    if args.min_precision is not None and report["overall"]["precision"] < args.min_precision:
+        print(
+            f"FAIL: precision {report['overall']['precision']} < min {args.min_precision}",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# calibrate-semantic --- threshold sweep + recommendation
+# ---------------------------------------------------------------------------
+
+
+def cmd_calibrate_semantic(args: argparse.Namespace) -> int:
+    """Sweep the cosine threshold over a JSONL corpus and recommend an
+    operating point that meets a recall floor with the highest
+    achievable precision.
+    """
+    from .calibration import (
+        CalibrationPoint,
+        load_corpus,
+        recommend_threshold,
+        sweep,
+    )
+    from .embedding import HashedNGramBackend, default_idf_weights
+
+    try:
+        corpus = load_corpus(args.corpus)
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    if args.backend == "hashed-ngram-idf":
+        backend = HashedNGramBackend(idf=default_idf_weights(), name="hashed-ngram-idf")
+    else:
+        backend = HashedNGramBackend()
+
+    report = sweep(corpus, backend=backend)
+    payload: dict = {
+        "backend": report.backend_name,
+        "n_rows": report.n_rows,
+        "target_recall": args.target_recall,
+        "best_f1": report.best_f1.to_dict(),
+        "points": [p.to_dict() for p in report.points],
+    }
+    recommended: CalibrationPoint | None = report.best_for_recall(args.target_recall)
+    if recommended is not None:
+        payload["recommended"] = recommended.to_dict()
+    else:
+        payload["recommended"] = None
+
+    if args.cases:
+        from .calibration import _score_row  # internal but stable for diagnostics
+
+        payload["cases"] = [
+            {
+                "id": s.row_id,
+                "kind": s.kind,
+                "should_recover": s.should_recover,
+                "max_similarity": round(s.max_similarity, 4),
+            }
+            for s in (_score_row(r, backend) for r in corpus)
+        ]
+
+    text = json.dumps(payload, indent=2)
+    print(text)
+    if args.write_results:
+        out_path = Path(args.write_results)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(text, encoding="utf-8")
+
+    if recommended is None:
+        print(
+            f"FAIL: no threshold meets target recall {args.target_recall}",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# bench-overhead --- runtime middleware per-call overhead
+# ---------------------------------------------------------------------------
+
+
+def cmd_bench_overhead(args: argparse.Namespace) -> int:
+    """Measure per-call middleware overhead introduced by the flowwarden
+    runtime (label propagation, policy eval, provenance graph append,
+    runlog write) on top of a no-op tool callable.
+
+    This grounds the README §"Performance / accuracy targets" claim
+    *Runtime per-call overhead < 8 ms p99 on top of the LLM call*.
+    There is no LLM in this benchmark; the overhead reported is the
+    full middleware cost per ``invoke_tool``, which is the addend a
+    real LLM call would observe.
+    """
+    import time as _time
+    from . import install, tool, Label
+
+    PII = Label("pii")
+
+    @tool(returns=PII)
+    def _src(x: str) -> str:
+        return f"data-{x}"
+
+    @tool(accepts={"body": "external"})
+    def _sink(body: str) -> None:
+        return None
+
+    pol_text = (
+        "allow label(pii) flow_to tool(_sink).\n"
+        "config embedding_theta = 0.78.\n"
+    )
+
+    # Baseline: raw function call (no middleware) for reference.
+    base = []
+    for _ in range(args.iters):
+        t0 = _time.perf_counter_ns()
+        _ = f"data-c"
+        base.append(_time.perf_counter_ns() - t0)
+
+    samples_ns: list[int] = []
+    with install(pol_text) as run:
+        # Warm up.
+        for _ in range(min(50, args.iters)):
+            r = _src("warm")
+            _sink(body=r)
+        for _ in range(args.iters):
+            t0 = _time.perf_counter_ns()
+            r = _src("c")
+            _sink(body=r)
+            samples_ns.append(_time.perf_counter_ns() - t0)
+
+    samples_ns.sort()
+
+    def _pct(p: float) -> float:
+        idx = min(len(samples_ns) - 1, int(len(samples_ns) * p))
+        return samples_ns[idx] / 1e6
+
+    base.sort()
+    base_p50_ms = base[len(base) // 2] / 1e6
+
+    report = {
+        "iters": args.iters,
+        "baseline_p50_ms": round(base_p50_ms, 6),
+        "middleware_p50_ms": round(_pct(0.50), 6),
+        "middleware_p95_ms": round(_pct(0.95), 6),
+        "middleware_p99_ms": round(_pct(0.99), 6),
+        "middleware_max_ms": round(samples_ns[-1] / 1e6, 6),
+        "budget_ms": args.budget_ms,
+        "within_budget": _pct(0.99) <= args.budget_ms,
+    }
+    text = json.dumps(report, indent=2)
+    print(text)
+    if args.write_results:
+        out = Path(args.write_results)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+    if args.fail_over_budget and not report["within_budget"]:
+        print(
+            f"FAIL: p99 {_pct(0.99):.4f} ms > budget {args.budget_ms} ms",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# bench-attestation --- attestation size as fraction of response bytes
+# ---------------------------------------------------------------------------
+
+
+def cmd_bench_attestation(args: argparse.Namespace) -> int:
+    """Measure ``len(attestation) / len(response_bytes)`` across
+    response payloads of varying size, grounding the README claim
+    *Attestation size as fraction of agent-response bytes < 4%*.
+
+    For each size in ``--sizes``, build a synthetic agent run whose
+    LLM-call returns a payload of that many bytes, sign an attestation,
+    and report the ratio.
+    """
+    from . import install, tool, Label
+
+    PII = Label("pii")
+
+    @tool(returns=PII)
+    def _lookup(x: str) -> str:
+        return f"customer={x} ssn=123-45-6789"
+
+    @tool(accepts={"body": "external"})
+    def _sink(body: str) -> None:
+        return None
+
+    sizes = [int(s) for s in args.sizes.split(",") if s.strip()]
+    rows = []
+    for size in sizes:
+        # Build a deterministic payload of approximately `size` bytes.
+        chunk = "lorem ipsum dolor sit amet consectetur adipiscing elit "
+        body = (chunk * (size // len(chunk) + 1))[:size]
+        with install("allow label(pii) flow_to tool(_sink).\n") as run:
+            rec = _lookup("c")
+            rew = run.llm_call(f"Summary: {rec}\nReport:\n{body}")
+            try:
+                _sink(body=rew)
+            except Exception:  # noqa: BLE001
+                pass
+            att = ProvenanceAttestation.from_run(
+                run.graph, rew, "policy.fw@v0", []
+            )
+            sign_attestation(att, b"k" * 32)
+            att_bytes = len(json.dumps(att.to_json()).encode("utf-8"))
+            resp_bytes = len(rew.encode("utf-8"))
+            ratio = att_bytes / resp_bytes if resp_bytes else float("inf")
+            rows.append(
+                {
+                    "response_bytes": resp_bytes,
+                    "attestation_bytes": att_bytes,
+                    "ratio": round(ratio, 6),
+                    "ratio_pct": round(ratio * 100, 4),
+                    "within_4pct": ratio < 0.04,
+                }
+            )
+    summary = {
+        "sizes": sizes,
+        "rows": rows,
+        "max_ratio": max(r["ratio"] for r in rows) if rows else 0.0,
+        "min_ratio": min(r["ratio"] for r in rows) if rows else 0.0,
+        "all_within_4pct": all(r["within_4pct"] for r in rows) if rows else False,
+    }
+    text = json.dumps(summary, indent=2)
+    print(text)
+    if args.write_results:
+        out = Path(args.write_results)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+    if args.require_within_budget and not summary["all_within_4pct"]:
+        print(
+            f"FAIL: at least one response had attestation_bytes/response_bytes >= 4%",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
@@ -285,6 +672,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     tr.set_defaults(fn=cmd_trace)
 
+    rd = sub.add_parser("redactions", help="list redactions applied during a run")
+    rd.add_argument("runlog")
+    rd.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    rd.add_argument("--fail-if-any", action="store_true",
+                    help="exit 1 if any redactions are present")
+    rd.set_defaults(fn=cmd_redactions)
+
     at = sub.add_parser("attest", help="produce a signed CycloneDX-AI attestation")
     at.add_argument("runlog")
     at.add_argument("--policy", default=None)
@@ -303,6 +697,55 @@ def main(argv: list[str] | None = None) -> int:
     bn.add_argument("--depth", type=int, default=4)
     bn.add_argument("--seed", type=int, default=0)
     bn.set_defaults(fn=cmd_bench)
+
+    bs = sub.add_parser(
+        "bench-semantic",
+        help="embedding-fallback recall/precision against a JSONL corpus",
+    )
+    bs.add_argument("--corpus", default=None, help="path to corpus.jsonl (default: bundled)")
+    bs.add_argument("--threshold", type=float, default=None, help="cosine threshold")
+    bs.add_argument("--cases", action="store_true", help="include per-case rows in output")
+    bs.add_argument("--write-results", default=None, help="also write JSON report to this path")
+    bs.add_argument("--min-recall", type=float, default=None, help="exit 1 if recall below this")
+    bs.add_argument("--min-precision", type=float, default=None, help="exit 1 if precision below")
+    bs.set_defaults(fn=cmd_bench_semantic)
+
+    cs = sub.add_parser(
+        "calibrate-semantic",
+        help="sweep cosine threshold over a JSONL corpus and recommend an operating point",
+    )
+    cs.add_argument("--corpus", default=None, help="path to corpus.jsonl (default: bundled)")
+    cs.add_argument("--backend", default="hashed-ngram",
+                    choices=["hashed-ngram", "hashed-ngram-idf"],
+                    help="embedding backend to calibrate")
+    cs.add_argument("--target-recall", type=float, default=0.92,
+                    help="recall floor used to pick recommended threshold")
+    cs.add_argument("--write-results", default=None, help="also write JSON report to this path")
+    cs.add_argument("--cases", action="store_true",
+                    help="include per-case max-similarity rows in the JSON output")
+    cs.set_defaults(fn=cmd_calibrate_semantic)
+
+    bo = sub.add_parser(
+        "bench-overhead",
+        help="runtime middleware per-call overhead microbenchmark",
+    )
+    bo.add_argument("--iters", type=int, default=2000)
+    bo.add_argument("--budget-ms", type=float, default=8.0,
+                    help="p99 budget per call (default 8 ms; README target)")
+    bo.add_argument("--write-results", default=None)
+    bo.add_argument("--fail-over-budget", action="store_true")
+    bo.set_defaults(fn=cmd_bench_overhead)
+
+    ba = sub.add_parser(
+        "bench-attestation",
+        help="attestation-bytes / response-bytes ratio across payload sizes",
+    )
+    ba.add_argument("--sizes", default="1024,8192,65536,262144",
+                    help="comma-separated response payload byte sizes")
+    ba.add_argument("--write-results", default=None)
+    ba.add_argument("--require-within-budget", action="store_true",
+                    help="exit 1 if any size exceeds 4% ratio")
+    ba.set_defaults(fn=cmd_bench_attestation)
 
     args = p.parse_args(argv)
     return args.fn(args)

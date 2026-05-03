@@ -1,51 +1,67 @@
-# Proposer 2 — Real tokenizer + recursive-descent parser
+# Proposer 2 — Multi-Resolution N-Gram Mixture (signal-engineering framing)
 
-## Target
-`flowwarden/policy.py`
+## Target module
+`flowwarden/embedding.py`
 
-## Framing
-Today `parse_policy` is six top-level regexes ORed in a chain. That's
-the canonical GOFAI smell from runbook 9a193f: regex pyramid handling
-text variants. It hard-codes the order of clauses (`where` *must*
-come after `flow_to`), gives bad errors (only line number, no column,
-no caret), and collapses on whitespace edge-cases (e.g. `label( pii
-)` with stray newlines, multi-statement single line, statements
-ending without a period).
+## One-line thesis
+A single 4-gram window forces a sharp accuracy/recall trade-off. Rare
+identifiers (`sk-live-...`, `4001-5523`) are best matched by long
+character n-grams (6-8) which preserve the literal substring, while
+paraphrases need short n-grams (2-3) and word-token overlap to find
+shared content words. **Use a *mixture* embedding that concatenates
+multiple n-gram resolutions in fixed sub-bands of the vector**, with
+per-band L2 normalisation so no band dominates.
 
-## Proposal
-Replace the regex pyramid with a real two-stage parser:
+## What changes
 
-1. **Tokenizer** (`_tokenize`): yields `Token(kind, value, line, col)`
-   for `IDENT`, `NUMBER`, `STRING`, `LPAREN`, `RPAREN`, `EQ`, `NEQ`,
-   `LT`, `LE`, `GT`, `GE`, `ASTERISK`, `DOT`, `COMMA`, `EQUALS`,
-   plus keyword tokens `FORBID`, `ALLOW`, `REQUIRE`, `CONFIG`,
-   `LABEL`, `SINK`, `TOOL`, `LLM_CALL`, `FLOW_TO`, `WHERE`, `AT`,
-   `FOR`, `TASK`, `AND`, `OR`, `NOT`, `IF`, `PROPAGATE`, `TO_OUTPUT`,
-   `TRUE`, `FALSE`, `REDACT`.
-2. **Parser** (`_Parser`): recursive-descent with explicit
-   `parse_statement` / `parse_rule` / `parse_label_expr` /
-   `parse_sink` / `parse_condition`. Each method consumes tokens
-   from the stream; mismatches raise `PolicySyntaxError(line, col,
-   expected, got, source_line)` whose `__str__` shows a caret:
+1. **`flowwarden/embedding.py`**
+   - Replace single-window `_ngrams` with `_multi_ngrams(text, ns=(3,4,6))`.
+   - Partition the 256-dim vector into bands: `[0:96)` for 3-grams,
+     `[96:160)` for 4-grams, `[160:256)` for 6-grams.
+   - Normalise each band independently, then concat.
+   - Word tokens kept (they live in the 4-gram band, slot via a
+     separate hash domain so they don't collide with char n-grams).
+   - **Pin `NGRAM_N=4` constant for the existing test, but expose a
+     new `NGRAM_NS=(3,4,6)` tuple constant.**
+   - Add a new boolean kwarg `multi_resolution: bool = True` to
+     `embed()`. Default flips to True only AFTER calibration on the
+     corpus passes the existing recall/precision gates.
 
-   ```
-   policy.fw:7:14: expected `flow_to`, got `flowto`
-       allow label(pii) flowto tool(summariser).
-                        ^
-   ```
+2. **`flowwarden/embedding.py` — span chunking**
+   - Currently a single span body is embedded as one vector. For long
+     tool outputs (>200 chars) this dilutes any one rare identifier.
+   - Add `_chunk_span(body, max_chars=120)` that emits sliding windows
+     and keeps a `body_vecs: list[tuple]`. Recovery picks the max
+     cosine across chunks, which strictly improves recall on long
+     spans without increasing FP rate.
 
-3. Statements terminated by `.` or end-of-line.
-4. A single-pass parser also enables `redact` action on rules:
-   `redact label(pii) flow_to tool(send_email).`
+3. **Numerical stability**
+   - Replace `sum(...)` cosine with kahan compensated sum for vectors
+     with > 4 bands; pin to ULP-stable cosine in tests.
 
-## Tests to add
-- Multi-line malformed rule produces a caret at the wrong token.
-- Whitespace + comments in unusual places.
-- `redact` action returns `Decision.REDACT`.
-- Round-trip pretty-print → re-parse → identical AST.
+4. **Tests** — `tests/test_embedding_multires.py`:
+   - 6-gram band pulls `sk-live-9f3a2b1c8d7e` cosine to ≥ 0.5 even
+     with a long surrounding paragraph;
+   - banded normalisation: shuffling the order of bands does not
+     change cosine (i.e. each band has unit norm);
+   - chunking: a 400-char body containing one tainted sentence still
+     recovers at θ=0.4;
+   - existing `test_corpus_recall_meets_default_threshold` still
+     passes (regression guard).
 
-## Why this
-The runbook explicitly lists "regex pyramids" with >6 entries as a
-refactor candidate. We have exactly that. Replacing with a tokenizer
-also lets every later proposal (compositional labels, propagate
-clause, numeric conditions) plug in without further regex hacks.
+## Why this framing
+
+The taint problem is two problems in a trench-coat: literal-string
+recall (account numbers, keys) and semantic recall (rephrased PHI).
+Different n-gram windows are the right tool for each. A single
+mixture embedding is cheaper than running both and picking the max.
+
+## Risks
+- Band partitioning is hash-collision sensitive at small dims → hash
+  into per-band sub-domains using `blake2b(..., person=band_tag)`.
+- Chunk explosion on huge spans → cap chunks at 16 per span.
+
+## Files touched
+- `flowwarden/embedding.py` (~120 LOC restructure, additive flag)
+- `tests/test_embedding_multires.py` (new, ~100 LOC)
+- `flowwarden/__init__.py` (+5 LOC exports)

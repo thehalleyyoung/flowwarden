@@ -1,11 +1,20 @@
---- a/flowwarden/cli.py
-+++ b/flowwarden/cli.py
-@@ -211,7 +211,7 @@
-         "paraphrase": lambda s: f"Sure - {s} (end)",
-         "interleave": lambda s: s.replace("</fw:span>", "</fw:span> ", 1),
-         "strip_markers": strip_markers,
--        "truncate_30": lambda s: s[: max(30, len(s) // 2)],
-+        "truncate_30": lambda s: s[: min(30, len(s))],
-     }
+--- _agentless/.runtime_orig.py	2026-05-02 21:20:23
++++ flowwarden/runtime/__init__.py	2026-05-02 21:20:59
+@@ -53,13 +53,16 @@
+     """
+     records: list[dict[str, Any]] = []
  
-     rows = []
++    # Precompute sentinels once so we don't rebuild the string per call.
++    _sentinels = {taint: _redaction_sentinel(labels) for taint, labels in tainted.items()}
++
+     def _go(v: Any) -> Any:
+         if isinstance(v, str):
+             redacted = v
+             for taint, labels in tainted.items():
+                 if not taint or taint not in redacted:
+                     continue
+-                sentinel = _redaction_sentinel(labels)
++                sentinel = _sentinels[taint]
+                 count = redacted.count(taint)
+                 redacted = redacted.replace(taint, sentinel)
+                 records.append({

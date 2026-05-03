@@ -1,18 +1,3 @@
-Fatal Python error: init_sys_streams: can't initialize sys standard streams
-Python runtime state: core initialized
-OSError: [Errno 9] Bad file descriptor
-
-Current thread 0x0000000204332240 (most recent call first):
-  <no Python frame>
-Fatal Python error: init_sys_streams: can't initialize sys standard streams
-Python runtime state: core initialized
-OSError: [Errno 9] Bad file descriptor
-
-Current thread 0x0000000204332240 (most recent call first):
-  <no Python frame>
-Fatal Python error: init_sys_streams: can't initialize sys standard streams
-Python runtime state: core initialized
-OSError: [Errno 9] Bad file descriptor
-
-Current thread 0x0000000204332240 (most recent call first):
-  <no Python frame>
+........................................................................ [ 54%]
+............................................................             [100%]
+132 passed in 4.05s

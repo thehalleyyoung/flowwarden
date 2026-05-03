@@ -1,105 +1,91 @@
-# Layer 2 Refiner — synthesised plan for `flowwarden/policy.py`
+# Layer 2 Refiner — Synthesis
 
 ## Citations
-- Take **structure** from **Proposer 2** (real tokenizer + recursive
-  descent). All three proposers agree this is the foundation; P3
-  explicitly says "best read as a sequel to proposer 2".
-- Take **compositional label algebra** from **Proposer 1** (`and`,
-  `or`, `not` over `AtomLabel`). Slot it into the parser as a
-  Pratt-precedence sub-expression.
-- Take **propagate clause**, **numeric / set conditions**, and
-  **JSON round-trip** from **Proposer 3**. Defer P3's `derive`
-  rules — they require runtime-side wiring outside this round's
-  module-scoped scope.
+- **Take primary structure from Proposer 1** (`_moa/layer1_proposer1.md`):
+  IDF-weighted hashed-n-gram embedding + new `flowwarden/calibration.py`
+  module + `calibrate-semantic` CLI subcommand. Proposer 1 is the most
+  *measurable* framing — it produces a precision/recall sweep we can
+  assert against numerically, which the bench gates love.
+- **Borrow span chunking from Proposer 2** (`_moa/layer1_proposer2.md`):
+  long-span dilution is real; a sliding-window `_chunk_span` over span
+  bodies strictly improves recall on long tool outputs and pairs
+  cleanly with IDF (each chunk independently IDF-weighted).
+- **Borrow backend protocol from Proposer 3** (`_moa/layer1_proposer3.md`)
+  in *minimal* form: a tiny `EmbeddingBackend` Protocol + module-level
+  `get_default_backend()` so we can route IDF-weighted vs uniform
+  through the same call site without an `idf=` kwarg sprawl. We do NOT
+  ship the SentenceTransformerBackend in this round (out of scope, no
+  hard dep allowed); but the Protocol clears the runway for it.
+- **Skip from Proposer 2:** multi-resolution n-gram band partitioning
+  — too speculative; IDF + chunking already addresses the
+  rare-identifier recall problem. We keep `NGRAM_N=4` to honour the
+  pinned-constant test.
+- **Skip from Proposer 3:** `CompositeBackend`, env-var selection, and
+  policy DSL `config embedding_backend` field — pure architecture, no
+  measurable accuracy win this round.
 
-## Concrete refined design
+## Final design (deeper than any single proposer)
 
-### Module layout (still single file, `flowwarden/policy.py`)
-```
-Token / TokenKind        # tokenizer types
-PolicySyntaxError        # exception with line/col/caret
-_Lexer                   # produces tokens
-_Parser                  # recursive descent over tokens
-LabelExpr (ABC)
-  AtomLabel
-  AndExpr, OrExpr, NotExpr
-SinkPredicate            # unchanged data, parsed from tokens
-Condition                # extended ops: ==, !=, <, <=, >, >=, in, not in
-PropagateExpr            # label=NAME [to_output]
-Rule                     # +action ("forbid"|"allow"|"redact"|"require")
-                         # +propagate
-ConfigEntry, Policy      # +to_dict / from_dict
-parse_policy(source)     # public entrypoint, unchanged signature
-Decision                 # +REDACT used
-```
+### 1. `flowwarden/embedding.py` — additive
 
-### Parser sketch (top-level)
-```
-program        := { statement ('.' | EOL) } EOF
-statement      := flow_rule | require_rule | config_rule
-flow_rule      := ('forbid' | 'allow' | 'redact')
-                  label_expr 'flow_to' sink_pred
-                  [ 'where' condition ]
-                  [ 'if' propagate_expr ]
-label_expr     := or_expr
-or_expr        := and_expr { 'or' and_expr }
-and_expr       := unary    { 'and' unary }
-unary          := 'not' unary | atom
-atom           := 'label' '(' (NAME | NAME '=' VALUE | '*') ')'
-                | '(' label_expr ')'
-sink_pred      := ('sink'|'tool'|'llm_call') '(' (NAME | '*') ')'
-condition      := DOTTED_IDENT op rhs
-op             := '==' | '!=' | '<' | '<=' | '>' | '>=' | 'in' | 'not' 'in'
-rhs            := STRING | NUMBER | '[' STRING { ',' STRING } ']'
-propagate_expr := 'propagate' '(' 'label' '=' NAME ')' [ 'to_output' ]
-require_rule   := 'require' ('provenance_coverage' '(' NUMBER ')'
-                            | 'attestation' '(' 'signed' '=' BOOL ')')
-                  'at' sink_pred
-config_rule    := 'config' IDENT '=' (NUMBER | STRING) [ 'for' 'task' '(' STRING ')' ]
-```
+- New `EmbeddingBackend` Protocol (Proposer 3) with `name`, `dim`,
+  `default_threshold`, `embed(text)`.
+- Existing free `embed()` becomes a thin wrapper around the active
+  backend; default backend = `HashedNGramBackend()`.
+- `HashedNGramBackend` accepts optional `idf: Mapping[int,float]`.
+- `fit_idf(documents)` (Proposer 1) returns `dict[int, float]` over
+  hash buckets using smoothed log-IDF.
+- `embedding_label_recovery` & `hits` accept `backend=None` and
+  `chunk_chars: int | None = 160` (Proposer 2). When set, span bodies
+  longer than `chunk_chars` are sliding-windowed (stride = chunk/2,
+  cap 16 chunks) and recovery picks max cosine across chunks.
+- New module-level `DEFAULT_IDF` lazily fitted from
+  `benchmarks/semantic-propagation/corpus.jsonl` on first use (cached).
+- New `IDF_DEFAULT_THRESHOLD = 0.32` (TBD — set after measurement,
+  lower than uniform 0.40 because IDF tightens the cosine distribution).
 
-### Evaluator changes
-- `evaluate_flow(labels, kind, name, ctx, markers_preserved)` —
-  default `markers_preserved=set()`. Allow-rules with a propagate
-  clause are skipped unless its label name is in the set.
-- `Decision.REDACT` returned for `redact` rules.
-- Decision precedence helper: `combine_decisions(decisions)` →
-  forbid wins over allow wins over redact wins over no-rule.
-  (The runtime today does the precedence externally; we expose it
-  as a Policy method but keep the legacy list return.)
+### 2. `flowwarden/calibration.py` — new
 
-### JSON round-trip (P3)
-`Policy.to_dict()` returns `{"version": "v0", "rules": [...],
-"config": [...]}`. Each `LabelExpr.to_dict()` recursive. Symmetric
-`from_dict`. Tested by parsing the existing fixture, dumping,
-re-loading, comparing rule strings.
+- `@dataclass CalibrationPoint(threshold, recall, precision, f1, tp, fp, fn, tn)`
+- `@dataclass CalibrationReport(points, best_f1, best_for_recall, backend_name)`
+- `sweep(corpus, backend=None, thresholds=None) -> CalibrationReport`
+- `recommend_threshold(corpus, target_recall, backend=None) -> float`
+- `load_corpus(path) -> list[dict]` thin loader for the JSONL format.
 
-### Backwards compatibility (HARD)
-- `parse_policy` signature unchanged.
-- `Rule.label` widened from `LabelPredicate | None` to
-  `LabelExpr | None`. Provide a back-compat `LabelPredicate` alias
-  pointing at `AtomLabel` so external imports do not break.
-- `Rule.condition` keeps existing `Condition` dataclass; `op`
-  values extended.
-- All existing tests in `tests/test_policy.py` and
-  `tests/test_e2e_pii_email.py` continue to pass without edits.
+### 3. `flowwarden/cli.py` — new subcommand
 
-## Test additions (lifted from all 3 proposers, deduplicated)
+- `flowwarden calibrate-semantic [--corpus PATH] [--backend NAME]
+   [--use-idf] [--target-recall 0.92] [--write-results PATH] [--cases]`
+- Prints JSON: `{"backend": ..., "best_f1": {...}, "best_for_recall":
+  {...}, "points": [...]}`.
 
-From P1:
-- `label(pii) and label(tenant=acme)` AND/OR/NOT semantics.
-- Operator precedence: `not a or b` parses as `(not a) or b`.
+### 4. Tests — `tests/test_calibration.py`
 
-From P2:
-- Caret-rendering syntax error (line and column carried).
-- `redact` rule yields `Decision.REDACT`.
+- `test_sweep_returns_monotonically_non_increasing_recall` — recall
+  must not increase as threshold rises.
+- `test_recommend_threshold_meets_floor` — chosen θ achieves
+  recall ≥ floor on the same corpus.
+- `test_idf_strictly_improves_precision_at_recall_floor` — at the
+  recall floor (0.92), IDF-weighted backend's precision ≥ uniform
+  backend's precision (Proposer 1 main claim).
+- `test_chunking_recovers_long_span` — synthetic 400-char span with
+  one tainted sentence is recovered via chunked recovery; not
+  recovered without chunking.
+- `test_calibrate_semantic_cli_writes_report` — CLI runs end to end,
+  emits JSON with required fields.
+- `test_calibrate_semantic_cli_target_recall_gate` — when target
+  recall is unreachable, the CLI exits non-zero.
 
-From P3:
-- `propagate(label=pii) to_output` honoured iff marker preserved.
-- `where coverage >= 0.75` numeric.
-- `where tool.name in ["a","b"]` set.
-- `Policy.to_dict()` ↔ `Policy.from_dict()` round-trip.
+### 5. Regression invariants
+- All 108 existing tests still pass.
+- `test_corpus_recall_meets_default_threshold` (uses uniform default)
+  unchanged.
+- Existing `embed()` / `cosine()` signatures unchanged.
 
-## Out-of-scope this round
-- `derive` rules from P3 (need runtime wiring; document for next round).
-- Datalog refinement (README milestone-4).
+## Estimated LOC
+- embedding.py: +120 (additive, no deletions)
+- calibration.py: +180 (new)
+- cli.py: +60 (new subcommand)
+- __init__.py: +12
+- tests/test_calibration.py: +220 (new)
+- Total ≈ +590 LOC

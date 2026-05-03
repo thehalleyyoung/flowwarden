@@ -1,11 +1,20 @@
---- a/flowwarden/cli.py
-+++ b/flowwarden/cli.py
-@@ -211,7 +211,7 @@
-         "paraphrase": lambda s: f"Sure - {s} (end)",
-         "interleave": lambda s: s.replace("</fw:span>", "</fw:span> ", 1),
-         "strip_markers": strip_markers,
--        "truncate_30": lambda s: s[: max(30, len(s) // 2)],
-+        "truncate_30": lambda s: s[: min(30, len(s) // 2)],
-     }
- 
-     rows = []
+--- _agentless/.runtime_orig.py	2026-05-02 21:20:23
++++ flowwarden/runtime/__init__.py	2026-05-02 21:21:18
+@@ -69,6 +69,17 @@
+                     "replacement": sentinel,
+                 })
+             return redacted
++        if isinstance(v, bytes):
++            # Redact bytes by decoding latin-1 round-trip so binary
++            # tool args (e.g. base64-prefixed payloads) still scrub.
++            try:
++                as_str = v.decode("utf-8")
++                redacted_str = _go(as_str)
++                if isinstance(redacted_str, str) and redacted_str != as_str:
++                    return redacted_str.encode("utf-8")
++            except UnicodeDecodeError:
++                pass
++            return v
+         if isinstance(v, dict):
+             return {k: _go(item) for k, item in v.items()}
+         if isinstance(v, list):

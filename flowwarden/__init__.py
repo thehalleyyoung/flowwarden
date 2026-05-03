@@ -9,7 +9,7 @@ the load-bearing skeleton that the rest of the milestones extend.
 """
 from .labels import Label, Lattice, LabelSet
 from .tools import tool, ToolSpec, get_tool_registry
-from .runtime import AgentRun, install, FlowViolation
+from .runtime import AgentRun, install, FlowViolation, redact_value
 from .sidechannel import Sidechannel, MarkerSpan, embed_markers, parse_markers
 from .provenance.graph import ProvenanceGraph, ProvenanceNode, ProvenanceEdge
 from .policy import parse_policy, Policy, Rule, Decision
@@ -19,6 +19,41 @@ from .provenance.attestation import (
     verify_attestation,
 )
 from .runlog import RunLog, ExplainSelector, render_explain
+from .embedding import (
+    embed,
+    cosine,
+    embedding_label_recovery,
+    EMBED_DIM,
+    DEFAULT_THRESHOLD as EMBEDDING_DEFAULT_THRESHOLD,
+    EmbeddingBackend,
+    HashedNGramBackend,
+    fit_idf,
+    default_idf_weights,
+    get_default_backend,
+    set_default_backend,
+    IDF_DEFAULT_THRESHOLD,
+)
+from .calibration import (
+    CalibrationPoint,
+    CalibrationReport,
+    sweep as calibrate_sweep,
+    recommend_threshold,
+    load_corpus as load_calibration_corpus,
+)
+
+
+def starter_policy_path():
+    """Return the bundled 20-rule starter policy path (m4 deliverable).
+
+    Use as: ``parse_policy(starter_policy_path().read_text())``.
+    """
+    from pathlib import Path
+    return Path(__file__).resolve().parent / "policies" / "starter.fw"
+
+
+def load_starter_policy() -> "Policy":
+    """Parse and return the bundled starter policy."""
+    return parse_policy(starter_policy_path().read_text(encoding="utf-8"))
 
 __all__ = [
     "Label",
@@ -30,6 +65,7 @@ __all__ = [
     "AgentRun",
     "install",
     "FlowViolation",
+    "redact_value",
     "Sidechannel",
     "MarkerSpan",
     "embed_markers",
@@ -47,6 +83,25 @@ __all__ = [
     "RunLog",
     "ExplainSelector",
     "render_explain",
+    "embed",
+    "cosine",
+    "embedding_label_recovery",
+    "EMBED_DIM",
+    "EMBEDDING_DEFAULT_THRESHOLD",
+    "EmbeddingBackend",
+    "HashedNGramBackend",
+    "fit_idf",
+    "default_idf_weights",
+    "get_default_backend",
+    "set_default_backend",
+    "IDF_DEFAULT_THRESHOLD",
+    "CalibrationPoint",
+    "CalibrationReport",
+    "calibrate_sweep",
+    "recommend_threshold",
+    "load_calibration_corpus",
+    "starter_policy_path",
+    "load_starter_policy",
 ]
 
 __version__ = "0.0.1"

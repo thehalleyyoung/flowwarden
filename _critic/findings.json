@@ -1,37 +1,95 @@
 [
   {
-    "rule_number": 0,
-    "rule_title": "Hard constraint: CONSTITUTION.md must exist for critique",
+    "rule_number": "0",
+    "rule_title": "READ FIRST: CONSTITUTION.md must exist",
     "severity": "advisory",
-    "message": "No CONSTITUTION.md is present at the repo root or anywhere in the tree, so rule citations below fall back to the kitchensink principles embedded in the brief (Rules 1, 2, 3, 3a, 3b, 5, 6).",
-    "evidence": ["glob '**/CONSTITUTION.md' returned no matches", "ls of repo root shows: README.md, flowwarden/, tests/, examples/, _agentless/, _audit/, _moa/, _r2e/, _textgrad/, GROUNDING.md, pyproject.toml, meta/"]
+    "message": "No CONSTITUTION.md is present at the repo root. The brief mandates reading it; only GROUNDING.md and README.md exist. The KITCHENSINK PRINCIPLE block in the task prompt was used as the authoritative ruleset for this critique. Future rounds should drop a CONSTITUTION.md (or symlink the kitchensink-wide one) into flowwarden/ so audits do not have to fall back to the embedded prompt.",
+    "evidence": [
+      "ls flowwarden/ -> no CONSTITUTION.md",
+      "find . -maxdepth 2 -name CONSTITUTION.md -> (none)"
+    ]
   },
   {
-    "rule_number": 0,
-    "rule_title": "Hard constraint: read `git diff HEAD~1 HEAD`",
+    "rule_number": "2",
+    "rule_title": "Deliver ONE coherent thematic improvement per round",
     "severity": "advisory",
-    "message": "Only one commit exists on the branch (root commit 9584420 'Add flowwarden specification README'), so HEAD~1 does not resolve. The 'most recent diff' is therefore the entire 500-line README addition; there are no production-code or test diffs to critique this round.",
-    "evidence": ["git log --oneline: '9584420 (HEAD -> main) Add flowwarden specification README'", "git diff HEAD~1 HEAD => fatal: ambiguous argument 'HEAD~1': unknown revision"]
+    "message": "Diff is large (5143+ insertions across 99 files) but reads as a single coherent expansion: the v0 flowwarden vertical slice (DSL parser, runtime middleware, provenance graph + CycloneDX attestation, sidechannel marker codec, static analyser, CLI, and a real e2e PII\u2192email fixture test). The bigness is sanctioned by Rule 1 (\"a single coherent expansion may span many files and thousands of lines\"). No unrelated drive-by fixes were detected, so this is logged as advisory only \u2014 confirm the next round narrows scope to one of the still-UNGROUNDED rows in GROUNDING.md (rows 11/12/14/15 era) rather than starting another vertical.",
+    "evidence": [
+      "git diff --stat: 99 files changed, 5143 insertions",
+      "all flowwarden/*.py files added in service of the same DSL/runtime/attestation pipeline",
+      "GROUNDING.md rows 16\u201322 show subsequent rounds already extended the same theme (starter ruleset, bench-overhead, bench-attestation, bench-semantic)"
+    ]
   },
   {
-    "rule_number": 3,
-    "rule_title": "Tests come with features",
+    "rule_number": "3a",
+    "rule_title": "End-to-end fixture testing is mandatory",
     "severity": "advisory",
-    "message": "The committed change is spec-only (README.md, +500 lines). No feature code shipped in this commit, so Rule 3 is not triggered by THIS diff. However, the working tree already contains flowwarden/{cli,policy,labels,sidechannel,runtime,static,provenance,runlog,tools}.py and matching tests/test_*.py that are NOT under version control yet — when those are committed in a future round they MUST land together with their tests in the same commit, or Rule 3 will be violated retroactively.",
-    "evidence": ["ls flowwarden/ shows cli.py policy.py labels.py sidechannel.py runlog.py tools.py + runtime/ static/ provenance/ subpackages, none in git log", "ls tests/ shows test_cli.py test_policy.py test_policy_dsl_v1.py test_labels.py test_sidechannel.py test_static.py test_static_flows.py test_runlog_and_cli.py test_e2e_pii_email.py — also untracked"]
+    "message": "Satisfied. tests/test_e2e_pii_email.py exercises the full user-facing pipeline (lookup_customer \u2192 LLM rewrite \u2192 send_email sink) against the real fixture tests/fixtures/policy.fw and tests/fixtures/agent_app.py, asserts a real FlowViolation, then builds + signs + verifies a ProvenanceAttestation. No MagicMock on the hot path. Logged so the next round preserves rather than regresses this test.",
+    "evidence": [
+      "tests/test_e2e_pii_email.py header docstring: 'no MagicMock anywhere on the hot path. Per CONSTITUTION rule 3a'",
+      "tests/fixtures/policy.fw (14 lines, 6 parsed rules) and tests/fixtures/agent_app.py (69 lines) both committed",
+      "21 assert statements in test_e2e_pii_email.py"
+    ]
   },
   {
-    "rule_number": 3,
-    "rule_title": "Tests come with features (corollary: features come with tests)",
+    "rule_number": "3b",
+    "rule_title": "Tests get equal effort to code; no anti-tests",
     "severity": "advisory",
-    "message": "examples/01-pii-from-crm-to-email.py exists alongside tests/test_e2e_pii_email.py — good pairing. When this is committed, ensure the example script is actually invoked by the e2e test (not just shipped as inert documentation), so it qualifies under Rule 3a's end-to-end-fixture mandate.",
-    "evidence": ["examples/01-pii-from-crm-to-email.py", "tests/test_e2e_pii_email.py", "tests/fixtures/ directory exists"]
+    "message": "Test suite contains no pytest.xfail, pytest.skip on happy paths, or MagicMock/Mock substitutions. The single occurrence of the substring 'MagicMock' is the *prohibition* in the test_e2e_pii_email docstring. Numeric-threshold assertions exist throughout (sidechannel recovery counts, attestation verify booleans, rule counts). This is healthy, not a violation.",
+    "evidence": [
+      "grep -rn 'xfail\\|pytest.skip\\|MagicMock\\|Mock(' tests/ -> only the docstring mention",
+      "tests/test_sidechannel.py, tests/test_static_flows.py, tests/test_runlog_and_cli.py contain concrete numeric/structural asserts"
+    ]
   },
   {
-    "rule_number": 6,
-    "rule_title": "OPENAI_API_KEY is restricted to images.generate / images.edit / Whisper; reasoning goes through the agent CLI",
+    "rule_number": "5",
+    "rule_title": "kitchensink/dsl.py, runner.py, state.py are sacred",
     "severity": "advisory",
-    "message": "The README spec describes an 'embedding fallback' for the marker-based label sidechannel. If 'embedding' is interpreted as 'call the OpenAI embeddings API directly', that would violate rule 6 (embeddings are a reasoning/representation operation, not one of the three allowed transducers). Implementations of this fallback in future rounds must route any semantic similarity / classification step through the repo-internal agent CLI helper, not through the OpenAI SDK.",
-    "evidence": ["README commit message: 'the marker-based label sidechannel with embedding fallback'"]
+    "message": "No files under kitchensink/ were touched (the diff lives entirely under flowwarden/, tests/, examples/, _agentless/, _audit/, _critic/, _moa/, _r2e/, _textgrad/, meta/, .kitchensink/, GROUNDING.md, pyproject.toml). Sacred files untouched.",
+    "evidence": [
+      "git diff --stat HEAD~1 HEAD | grep '^ kitchensink/' -> (no matches)"
+    ]
+  },
+  {
+    "rule_number": "R6",
+    "rule_title": "OPENAI_API_KEY only for images.generate/edit/Whisper; agent CLI for reasoning (runbook fc7a0f)",
+    "severity": "advisory",
+    "message": "No direct OpenAI/Anthropic SDK or REST calls were introduced. The strings 'gpt-4o-2026-03' / 'gpt-4o' appear only as model-identifier metadata inside provenance-graph node fixtures and runlog examples (flowwarden/runlog.py:11, tests/test_runlog_and_cli.py:71, tests/test_policy.py:73, tests/test_e2e_pii_email.py:92). The 'LLM rewrite' in the e2e test is a deterministic in-process function, not a network call. No CONSTITUTION rule 6 violation.",
+    "evidence": [
+      "grep -rn 'openai\\|OPENAI_API_KEY\\|anthropic' flowwarden/ tests/ examples/ -> no matches",
+      "matches for 'gpt-4o' are all string literals used as the `model` field in serialized run-log/provenance examples"
+    ]
+  },
+  {
+    "rule_number": "GOFAI-runbook-9a193f",
+    "rule_title": "Don't GOFAI; refactor heuristic pyramids into agent calls",
+    "severity": "advisory",
+    "message": "flowwarden/policy.py is 833 lines and flowwarden/static/__init__.py is 631 lines. Both are intentionally GOFAI by design \u2014 they are a formal DSL parser/evaluator and an AST-based static analyser, exactly the 'format-level correctness' / 'data-structure round-trip' category the runbook explicitly carves out as 'where code wins (don't replace these with the agent)'. Sidechannel marker codec (flowwarden/sidechannel.py, 175 lines) is similarly a transducer, not a reasoner. No refactor obligation. Flagged only so future rounds do not mistake the formal-methods core for a heuristic pyramid in need of an agent rewrite.",
+    "evidence": [
+      "flowwarden/policy.py: parser + evaluator for a forbid/allow/require DSL (formal grammar)",
+      "flowwarden/static/__init__.py: AST-walking @tool discovery + flow analysis",
+      "runbook fc7a0f: 'Format-level correctness ... Data-structure round-trips ... anything where the right answer is one true thing the rule language can express directly' \u2192 keep as code"
+    ]
+  },
+  {
+    "rule_number": "Hygiene",
+    "rule_title": "Repository hygiene \u2014 build artifacts and OS cruft committed",
+    "severity": "warning",
+    "message": "The diff commits 48 generated/OS-noise files: 46 *.pyc files under flowwarden/__pycache__, flowwarden/runtime/__pycache__, flowwarden/provenance/__pycache__, flowwarden/static/__pycache__, tests/__pycache__ (both cpython-311 and cpython-314 variants of the same modules), plus two .DS_Store files (./ and flowwarden/). These bloat the diff, leak the contributor's macOS + dual-interpreter environment, and will desync on every test run. Add `__pycache__/`, `*.pyc`, `.DS_Store` to .gitignore and `git rm --cached` the existing entries before the next commit. Not fatal because they don't affect runtime correctness, but warning-level because every subsequent diff will be polluted until cleaned.",
+    "evidence": [
+      "git diff --stat HEAD~1 HEAD | grep -cE '\\.(pyc|DS_Store)$' -> 48",
+      "flowwarden/__pycache__/policy.cpython-314.pyc | Bin 0 -> 51249 bytes",
+      "flowwarden/.DS_Store | Bin 0 -> 6148 bytes",
+      ".DS_Store (repo root) | Bin 0 -> 6148 bytes"
+    ]
+  },
+  {
+    "rule_number": "Hygiene-2",
+    "rule_title": "Commit message lacks information density",
+    "severity": "advisory",
+    "message": "The single commit subject is `kitchensink r0024 improve` with no body. For a 5143-LOC vertical slice introducing the entire flowwarden v0 (DSL parser, runtime middleware, provenance attestation, sidechannel codec, static analyser, CLI, fixtures), a one-line opaque message makes future bisects and dossier reconstruction painful. Future rounds should write a body that names the thematic improvement and the headline grounded claims (cf. GROUNDING.md rows 1\u201310 added in this commit).",
+    "evidence": [
+      "git log -1 --format='%s%n%b' -> 'kitchensink r0024 improve' (no body)"
+    ]
   }
 ]
