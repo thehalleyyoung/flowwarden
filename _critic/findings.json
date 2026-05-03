@@ -1,58 +1,74 @@
 [
   {
-    "rule_number": 3,
-    "rule_title": "Tests come with features (Rule 3) / TEST-FORGE round (Rule 3b)",
-    "severity": "advisory",
-    "message": "This commit is a TEST-FORGE round (commit subject 'kitchensink r0023 test_forge') — production code was correctly held read-only. All assertions added are tighter numeric-threshold bounds on existing tests (test_labels.py, test_policy_dsl_v1.py, test_ed25519_signature_chain.py, test_adapters_e2e.py, test_embedding_extensions.py). No anti-test smells (xfail/skip on happy paths, MagicMock in e2e) were introduced. Compliant with Rule 3b's 'tests change, prod code is read-only' default mode.",
-    "evidence": [
-      "git log --oneline -1 HEAD: '4d5a412 kitchensink r0023 test_forge'",
-      "git diff HEAD~1 HEAD --stat: only tests/, _audit/, _critic/, GROUNDING.md, .kitchensink/dossier.md, meta/run_obligations.md and (preexisting tracked) __pycache__/*.pyc — no flowwarden/*.py source changes",
-      "tests/test_labels.py +76 lines: numeric density bounds (`assert abs(density - 0.625) < 1e-9`)",
-      "tests/test_ed25519_signature_chain.py +82 lines: chain-length / sig-byte / Hamming-distance bounds (`assert diff_bits >= 32`)"
-    ]
-  },
-  {
-    "rule_number": 3,
-    "rule_title": "End-to-end fixture testing is mandatory (Rule 3a)",
-    "severity": "advisory",
-    "message": "No new e2e fixture-driven test was added this round. Rule 3a says 'at least one test per round must exercise the full user-facing pipeline with a REAL fixture'. The existing test_adapters_e2e.py::test_mcp_adapter_full_pipeline was strengthened with numeric assertions, which arguably satisfies the spirit (real MCP transport, real policy enforcement, real provenance graph), and the round is explicitly TEST-FORGE (Rule 3b) which is harder-tests-not-new-features. Flag this as advisory: in the next CODE-FORGE round, ensure a freshly-authored e2e test ships against a tests/fixtures/ artifact (e.g., a real MCP server transcript or sample attestation chain), since flowwarden's tests/fixtures/ surface remains thin for a SaaS-shaped repo.",
-    "evidence": [
-      "git diff HEAD~1 HEAD --stat: no new files under tests/fixtures/",
-      "tests/test_adapters_e2e.py existing test extended with `assert len(client.calls) == 1`, `assert len(bindings) == 2`, `forbidden[0].name == 'send_email'` — strengthens an existing e2e but does not add a fresh fixture",
-      "Rule 3a quote: 'If tests/fixtures/ is empty in your target repo, CREATE the smallest viable real fixture this round'"
-    ]
-  },
-  {
     "rule_number": 2,
-    "rule_title": "ONE coherent thematic improvement per round (Rule 2)",
+    "rule_title": "Deliver ONE coherent thematic improvement per round",
     "severity": "advisory",
-    "message": "The round's theme is consistent — every test addition is the same shape: replace vacuous existence checks with numeric-threshold bounds (counts, byte lengths, density ratios, Hamming distance, F1 identity). Five files touched but all under a single coherent 'tighten assertions' umbrella, which Rule 2 explicitly permits ('a single coherent expansion may span many files'). No unrelated bundled fixes detected. Compliant.",
+    "message": "The HEAD commit (b60684c 'kitchensink r0024 improve') bundles four arguably-independent expansions: (a) an LLM-shim adapter family for OpenAI/Anthropic/Bedrock/vLLM in flowwarden/adapters/llm.py (749 LOC), (b) a CI subsystem in flowwarden/ci/ (sarif.py, github_action.py, templates/) totalling ~700 LOC, (c) a calibration v3 expansion in flowwarden/calibration.py (+306 LOC) plus tests/test_calibration_v3.py (258 LOC), and (d) an examples gallery (5 scenarios + gallery.py + tests/test_examples_gallery.py). A unifying theme of 'close the m2/m4/m7 README obligations' can be argued, so this is advisory rather than warning, but if any of these subsystems regresses it will be hard to bisect.",
     "evidence": [
-      "tests/test_labels.py: density bound 0.625 ± 1e-9; LUB monotonicity",
-      "tests/test_policy_dsl_v1.py: 30-rule round-trip byte-stable JSON",
-      "tests/test_ed25519_signature_chain.py: 8-signer chain, 64-byte sig length, deterministic-sig avalanche",
-      "tests/test_embedding_extensions.py: F1 = 2PR/(P+R) identity, IDF ratio ≥ 1.5x",
-      "tests/test_adapters_e2e.py: exact transport-call count, exact forbidden-node count"
+      "git diff --stat HEAD~1 HEAD shows: flowwarden/adapters/llm.py 749 +, flowwarden/ci/sarif.py 269 +, flowwarden/ci/github_action.py 266 +, flowwarden/calibration.py +306, examples/02..05 + gallery.py ~ 450 +, tests/test_adapters_llm.py 572 +, tests/test_ci.py 473 +, tests/test_calibration_v3.py 258 +, tests/test_examples_gallery.py 132 +",
+      "Total: 4478 insertions across 52 files"
     ]
   },
   {
-    "rule_number": 0,
-    "rule_title": "Repo hygiene — committed build artifacts (no numbered rule, advisory only)",
+    "rule_number": 3,
+    "rule_title": "Tests come with features",
     "severity": "advisory",
-    "message": "The diff modifies 6 .pyc files under flowwarden/__pycache__/ and tests/__pycache__/. These are tracked by git despite being listed in .gitignore (`__pycache__/`, `*.py[cod]`). The pyc files were added in earlier rounds and are not introduced by this commit, so this is a PREEXISTING hygiene issue, not a regression — but worth noting so a future round can `git rm -r --cached flowwarden/__pycache__ tests/__pycache__`. Not tied to a numbered Constitution rule.",
+    "message": "Each of the new subsystems does ship a matching test file (test_adapters_llm.py 572 LOC for adapters/llm.py; test_ci.py 473 LOC for ci/; test_calibration_v3.py 258 LOC for calibration.py; test_examples_gallery.py 132 LOC for examples/). This rule is satisfied; flagged here only as a positive checklist item, not a violation.",
     "evidence": [
-      "git ls-files | grep __pycache__ : returns flowwarden/__pycache__/__init__.cpython-311.pyc and ~10 more tracked pyc files",
-      "cat .gitignore : already lists '__pycache__/' and '*.py[cod]'",
-      "git diff HEAD~1 HEAD --stat : 'flowwarden/__pycache__/calibration.cpython-311.pyc | Bin 20697 -> 20697 bytes' (zero-byte-delta churn)"
+      "tests/test_adapters_llm.py | 572 ++++++++++++++++",
+      "tests/test_ci.py           | 473 +++++++++++++",
+      "tests/test_calibration_v3.py | 258 +++++++",
+      "tests/test_examples_gallery.py | 132 ++++"
+    ]
+  },
+  {
+    "rule_number": 3,
+    "rule_title": "Tests come with features (real-fixture / no MagicMock on happy path)",
+    "severity": "warning",
+    "message": "flowwarden/adapters/llm.py advertises wrapping OpenAI / Anthropic / AWS Bedrock / vLLM clients (per its module docstring lines 1-37), but the module deliberately duck-types every SDK ('We do NOT import openai, anthropic, or boto3 at module load. The clients are duck-typed; a stub matching the contract works exactly like the real SDK'). The accompanying tests/test_adapters_llm.py (572 LOC) therefore exercises only stub clients, not the real SDK contracts. Per the kitchensink end-goal-realistic testing pattern, at least one test per shipped adapter should run against a recorded-trace fixture from the actual SDK (committed under tests/fixtures/llm_traces/<provider>/) so that a future SDK schema change is caught. Without this, the 'transparently wraps OpenAI/Anthropic/Bedrock' claim is a tautology — the stubs match because we wrote both sides.",
+    "evidence": [
+      "flowwarden/adapters/llm.py:24-32 — 'We do NOT import openai, anthropic, or boto3 at module load. The clients are duck-typed; a stub matching the contract works exactly like the real SDK for testing'",
+      "tests/test_adapters_llm.py is 572 LOC of stub-driven tests; no tests/fixtures/llm_traces/ directory exists in the diff"
+    ]
+  },
+  {
+    "rule_number": 3,
+    "rule_title": "Tests come with features — Whisper/agent-CLI boundary not relevant; but no real-LLM trace replay",
+    "severity": "advisory",
+    "message": "Constitution rule 6 (and the kitchensink runbook fc7a0f) requires that any LLM reasoning go through the agent CLI, with OPENAI_API_KEY restricted to images.generate/edit and audio.transcriptions. The new flowwarden/adapters/llm.py does not call any model itself — it is a wrapping layer that routes the host application's existing client through AgentRun.llm_call. So no rule-6 boundary is crossed. Flagged as advisory because the temptation to add a 'live smoke test' that calls the real OpenAI API in CI must be resisted; tests must instead use a recorded-trace replay (see warning above).",
+    "evidence": [
+      "flowwarden/adapters/llm.py docstring describes only routing/wrapping, not direct model calls"
     ]
   },
   {
     "rule_number": 5,
-    "rule_title": "kitchensink/dsl.py, runner.py, state.py are sacred (Rule 5)",
+    "rule_title": "kitchensink/dsl.py, runner.py, state.py are sacred",
     "severity": "advisory",
-    "message": "No files under kitchensink/ were touched. Compliant.",
+    "message": "The diff does not touch the kitchensink core (`kitchensink/dsl.py`, `kitchensink/runner.py`, `kitchensink/state.py`); in fact the kitchensink/ directory is not present in this repository at all (the portfolio repo flowwarden has its own surface area under flowwarden/). Rule 5 is therefore vacuously satisfied. Noted to confirm the audit checked.",
     "evidence": [
-      "git diff HEAD~1 HEAD --stat : no path matches 'kitchensink/'"
+      "git diff --stat HEAD~1 HEAD shows zero entries under kitchensink/",
+      "ls of repo root shows no kitchensink/ directory; only flowwarden/, examples/, tests/, benchmarks/, _agentless/, _moa/, _r2e/, _critic/, _audit/, _textgrad/, meta/"
+    ]
+  },
+  {
+    "rule_number": 0,
+    "rule_title": "Repository hygiene (build artifacts and .DS_Store committed)",
+    "severity": "warning",
+    "message": "The HEAD commit re-commits 8 __pycache__/*.pyc artifacts and 2 .DS_Store binaries. The repository's own .gitignore (lines 1-9) already lists `__pycache__/` and `*.py[cod]`, so these files must have been added with `git add -f` or were tracked before the .gitignore was authored. Either run `git rm --cached -r flowwarden/__pycache__ flowwarden/.DS_Store .DS_Store` and re-commit, or add `.DS_Store` to .gitignore (it is not currently listed) so the next round stops carrying them. This is not a constitution rule per se, but it is the kind of bundled-noise that makes Rule 2 (one coherent improvement) audits harder.",
+    "evidence": [
+      ".gitignore lines 1-9: '__pycache__/', '*.py[cod]' — but no '.DS_Store' entry",
+      "git diff --name-only HEAD~1 HEAD | grep -E '__pycache__|\\.DS_Store' | wc -l → 10",
+      "Affected paths: .DS_Store, flowwarden/.DS_Store, flowwarden/__pycache__/{__init__,calibration,cli,labels}.cpython-{311,314}.pyc"
+    ]
+  },
+  {
+    "rule_number": 0,
+    "rule_title": "CONSTITUTION.md is required reading but absent from the repo",
+    "severity": "advisory",
+    "message": "The critic brief instructs to 'Read CONSTITUTION.md (must exist)' before producing findings, but no CONSTITUTION.md file exists at the repo root or anywhere under the repository (only meta/run_obligations.md and .kitchensink/dossier.md are present). The findings above are therefore evaluated against the kitchensink-wide rules embedded in the brief itself (Rule 1 scope-expansion is virtuous, Rule 2 one coherent improvement, Rule 3 tests come with features, Rule 3a end-to-end fixture, Rule 3b tests get equal effort, Rule 5 kitchensink core sacred, Rule 6 OPENAI_API_KEY boundary). A future round should either commit a `CONSTITUTION.md` mirror of the kitchensink brief at the repo root or update the critic brief to drop the 'must exist' requirement.",
+    "evidence": [
+      "find . -maxdepth 3 -iname 'CONSTITUTION*' returned no matches",
+      "Repo root listing shows GROUNDING.md, README.md, pyproject.toml, but no CONSTITUTION.md"
     ]
   }
 ]
