@@ -1,26 +1,45 @@
---- a/.gitignore
-+++ b/.gitignore
-@@ -0,0 +1,23 @@
-+# Python
-+__pycache__/
-+*.py[cod]
-+*$py.class
-+*.so
-+*.egg-info/
-+build/
-+dist/
+--- a/flowwarden/policy.py
++++ b/flowwarden/policy.py
+@@ -662,13 +662,38 @@
+ def combine_decisions(decisions: list[tuple[Rule, Decision]]) -> Decision:
+     """Collapse a list of (rule, decision) pairs into one verdict.
+ 
+-    Precedence: FORBID > REDACT > ALLOW. With no matches the default
+-    is ALLOW, matching the runtime's existing permit-by-default.
++    Precedence (high to low):
 +
-+# Test / coverage
-+.pytest_cache/
-+.coverage
-+htmlcov/
-+.tox/
-+.mypy_cache/
-+.ruff_cache/
++        FORBID, REQUIRE_FAIL  -> deny outright
++        REDACT                -> partial allow with rewrite
++        ALLOW, REQUIRE_OK     -> permit
 +
-+# Editors / OS
-+.DS_Store
-+.vscode/
-+.idea/
-+*.swp
-+*~
++    With no matches the default is ALLOW, matching the runtime's
++    existing permit-by-default semantics. Any Decision value not
++    explicitly enumerated here is treated as FORBID-tier (fail-closed)
++    so a future enum addition cannot silently widen access.
++
++    The function short-circuits on the first FORBID-tier decision
++    so a long decision list with an early hard-deny stops scanning.
+     """
+-    order = {Decision.FORBID: 3, Decision.REDACT: 2, Decision.ALLOW: 1}
+     if not decisions:
+         return Decision.ALLOW
+-    return max((d for _, d in decisions), key=lambda d: order.get(d, 0))
++    order = {
++        Decision.FORBID: 3,
++        Decision.REQUIRE_FAIL: 3,
++        Decision.REDACT: 2,
++        Decision.ALLOW: 1,
++        Decision.REQUIRE_OK: 1,
++    }
++    best = Decision.ALLOW
++    best_rank = order[Decision.ALLOW]
++    for _, d in decisions:
++        rank = order.get(d, 3)
++        if rank > best_rank:
++            best, best_rank = d, rank
++            if best_rank == 3:
++                return best
++    return best
+ 
+ 
+ # ---------------------------------------------------------------------------

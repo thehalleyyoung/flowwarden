@@ -1,4 +1,26 @@
---- a/.gitignore
-+++ b/.gitignore
-@@ -0,0 +1,1 @@
-+__pycache__/
+--- a/flowwarden/policy.py
++++ b/flowwarden/policy.py
+@@ -662,10 +662,20 @@
+ def combine_decisions(decisions: list[tuple[Rule, Decision]]) -> Decision:
+     """Collapse a list of (rule, decision) pairs into one verdict.
+ 
+-    Precedence: FORBID > REDACT > ALLOW. With no matches the default
+-    is ALLOW, matching the runtime's existing permit-by-default.
++    Precedence: FORBID > REDACT > ALLOW. REQUIRE_OK / REQUIRE_FAIL are
++    sourced from ``evaluate_requirement`` and not normally mixed into
++    the same list, but are mapped here for completeness so an
++    accidental cross-mixing degrades safely instead of silently
++    falling through to ALLOW. With no matches the default is ALLOW,
++    matching the runtime's existing permit-by-default.
+     """
+-    order = {Decision.FORBID: 3, Decision.REDACT: 2, Decision.ALLOW: 1}
++    order = {
++        Decision.FORBID: 3,
++        Decision.REQUIRE_FAIL: 3,
++        Decision.REDACT: 2,
++        Decision.ALLOW: 1,
++        Decision.REQUIRE_OK: 1,
++    }
+     if not decisions:
+         return Decision.ALLOW
+     return max((d for _, d in decisions), key=lambda d: order.get(d, 0))

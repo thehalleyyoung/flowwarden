@@ -1,95 +1,70 @@
-# Proposer 2 — Robust parser, nested spans, stealth (zero-width) markers
+# Proposer 2 — Interop framing (Cytoscape + standalone HTML)
 
-## Target
-`flowwarden/sidechannel.py`. The current parser is a single non-greedy
-regex `<fw:span id="…" labels="…">.*?</fw:span>` that breaks on:
+**Module under improvement**: `flowwarden/visualize.py`.
 
-- **Nested spans**: an LLM that quotes a labelled phrase *inside* another
-  labelled phrase (e.g. an `external` document containing a `pii`
-  email) — the current `_MARKER_RE` matches the outer open tag with the
-  *inner* close tag, dropping the outer span entirely.
-- **Attribute-order variation**: `<fw:span labels="pii" id="3">…</fw:span>`
-  is silently dropped — the regex hard-codes `id` before `labels`.
-- **Whitespace / single-vs-double-quotes**: any LLM that "tidies"
-  whitespace or swaps `"` for `'` causes total loss.
-- **Visible XML in user-facing output**: tools that pipe LLM output
-  straight to a chat UI render the literal `<fw:span …>` tags, leaking
-  internals to end-users. There is no "stealth" mode.
+## Framing
+Auditors don't run `dot -Tsvg` in their browser, and Mermaid blocks
+inside Markdown require GitHub-style rendering. The module should
+emit two more interchange formats so that:
+* a SOC team can paste a single `.html` file into a ticket and see
+  the DAG without installing anything (Mermaid embedded via CDN
+  fallback or inline pan/zoom SVG-by-Mermaid);
+* a custom dashboard (Cytoscape.js, d3-graphviz, Sigma, ELK) can
+  consume a stable JSON shape.
 
-## Proposal: state-machine parser + nested support + zero-width markers
+## Concrete additions
 
-### A. Replace regex with a hand-rolled state-machine parser
+### `to_cytoscape(graph) -> dict`
+Returns the standard
+[Cytoscape.js elements format](https://js.cytoscape.org/#notation/elements-json):
 
-`_parse_payload(payload) -> list[ParsedTag]` walks left-to-right,
-recognising `<fw:span …>` open tags and `</fw:span>` close tags. A
-shift-reduce stack supports arbitrary nesting; each parsed
-MarkerSpan carries an `inner: list[MarkerSpan]` field for nested
-attributions. Attribute parsing is order-independent and accepts
-either single or double quotes, with whitespace tolerance around `=`.
-
-### B. Stealth markers (zero-width sidechannel)
-
-Add a `markers="visible" | "stealth"` mode to `embed_markers`.
-"stealth" replaces the visible XML wrapper with a zero-width
-sentinel sequence:
-
+```python
+{
+  "elements": {
+    "nodes": [
+      {"data": {"id": ..., "label": ..., "kind": ...,
+                "decision": ..., "labels_out": [...],
+                "byte_lo": int|None, "byte_hi": int|None}},
+      ...
+    ],
+    "edges": [
+      {"data": {"id": "e0", "source": ..., "target": ...,
+                "labels": [...], "channel": ...}},
+      ...
+    ],
+  },
+  "meta": {"run_id": ..., "node_count": N, "edge_count": M,
+           "decisions": {"FORBID": 1, "ALLOW": 4, ...}},
+}
 ```
-ZERO_WIDTH_OPEN  = "\u2063\u200b"   # ⁣ + ZWSP, invisible to humans
-ZERO_WIDTH_CLOSE = "\u2063\u200c"   # ⁣ + ZWNJ
-ID_DIGITS        = "\u2060\u2061…"  # base-N digits via word-joiner family
-```
 
-`<id>` is encoded as a sequence of zero-width chars (each char one
-base-8 digit). Labels travel through the normal `Sidechannel` map
-(no inline `labels=` attribute is needed in stealth mode — the id is
-authoritative). `parse_markers` recognises the same sentinel sequences
-and reconstructs ids.
+Deterministic ordering (sort by node id, edges in graph order).
+JSON-serialisable. No randomness.
 
-Stealth mode is orders of magnitude more LLM-survivable in chat
-contexts, since a) the LLM sees nothing it would "tidy up" and b) end
-users see clean text.
+### `to_html(graph, *, title=None, embed="mermaid") -> str`
+A complete `<!doctype html>` document. By default embeds the Mermaid
+output inside a `<div class="mermaid">` and pulls `mermaid.min.js`
+from a CDN with `mermaid.initialize({startOnLoad:true})`. Includes:
+* a `<table>` of nodes with id, kind, name, decision, labels_out;
+* a `<table>` of policy decisions counted by type (`FORBID: 1`).
 
-### C. Nested attribution rule
+`embed="cytoscape"` swaps the body for a Cytoscape.js init that
+parses the `to_cytoscape(graph)` JSON inlined as a `<script
+type="application/json">` payload. Pure-string assembly, escaped via
+`html.escape`. No template engine dep.
 
-When parsing nested spans:
+### CLI
+* `flowwarden graph --format cytoscape` → JSON to stdout.
+* `flowwarden graph --format html` → HTML to stdout / `--output`.
+* HTML report inherits the existing `--title` flag.
 
-- Each byte's effective `LabelSet` is the join (lattice ⊔) of every
-  enclosing span's labels.
-- The outer span's `body` field is the *raw* substring (with inner
-  markers removed); the outer span's `inner` field references the
-  parsed inner spans for downstream join computation.
-- A new helper `label_at(payload, byte_offset, sidechannel) -> LabelSet`
-  returns the joined labels for any character in the payload — the
-  primitive the policy engine actually wants.
+### Tests
+* `to_cytoscape` returns a dict that survives `json.dumps`/`loads`
+  round-trip; counts match `len(graph.nodes)` / `len(graph.edges)`.
+* `to_html` output starts with `<!doctype html>`, contains the run
+  id, contains a non-empty Mermaid block, contains every node id.
 
-## Test cases
-
-1. **Nested round-trip**: payload with an `external` span containing a
-   `pii` span. After parse, outer span's joined labels include both
-   names; `label_at` at a position inside the inner span returns
-   `{external, pii}`.
-2. **Attribute-order tolerance**: `<fw:span labels="x" id="1">…</fw:span>`
-   parses identically to the canonical order.
-3. **Single-quote tolerance**: `<fw:span id='1' labels='x'>…</fw:span>`
-   parses correctly.
-4. **Stealth round-trip**: embed two stealth-marked spans; assert
-   `strip_markers(out)` returns the original visible-text-only payload
-   (no zero-width chars). Parser recovers both.
-5. **Stealth invisibility**: assert all chars in the marker bytes are
-   in a zero-width Unicode set (per `unicodedata.category(c) in {"Cf",
-   "Mn"}` plus the explicit zero-width list).
-6. **Mixed-mode**: a payload containing one visible `<fw:span>` plus one
-   stealth marker — parser recovers both.
-
-## Files
-
-- `flowwarden/sidechannel.py` (+~150 LOC; replace regex with
-  state-machine; add stealth codec)
-- `tests/test_sidechannel.py` (+~90 LOC)
-
-## Why this framing
-
-The current model is *fragile* under exactly the LLM behaviours it most
-needs to survive: rephrasing, tidying, presenting to a user. A
-robustness-first refactor (parser + stealth) is what makes the
-existing approximate-recovery code unnecessary in the common case.
+## Trade-off vs Proposer 1
+This proposer prioritises *new surface* (formats) over *better signal
+in existing formats* (highlighting). Both are valuable; a refiner
+should combine.

@@ -1,242 +1,342 @@
 # Layer 3 refiner — final, implementation-ready spec
 
 ## Cited inputs
-- **Backbone**: `_moa/layer2_refiner.md` — adopt its "P2-state-machine +
-  P1-HMAC + P3-ngram-recovery" composition.
-- **Stealth markers**: `_moa/layer1_proposer2.md` §B — promote from
-  "deferred" to *included* this round, because the state-machine parser
-  is already being introduced; adding a second tag dialect (zero-width
-  sentinel pair) is just one extra branch in `_walk_tags`. This is the
-  one place where "scope expansion is virtuous" (CONSTITUTION rule 1)
-  makes the round more coherent, not less: a single thematic refactor
-  of the sidechannel covers (a) parser robustness, (b) integrity, (c)
-  stealth UX, (d) recovery quality.
-- **Digit normalisation**: `_moa/layer1_proposer3.md` §C — *include*
-  in the n-gram normaliser. Cheap (one regex), high real-world payoff
-  for credit-card / SSN cases.
-- **Backward compatibility constraints**: `_moa/layer2_refiner.md`
-  pinned them; this layer enforces them in concrete numeric terms.
+- **Backbone**: `_moa/layer2_refiner.md` — adopt its full plan
+  verbatim: pure helpers (`compute_violation_paths`, `slice_graph`),
+  in-place `highlight=` kwarg on `to_dot`/`to_mermaid`, two new
+  exporters (`to_cytoscape`, `to_html`), CLI extensions
+  (`--format cytoscape|html`, `--highlight`, `--focus`, `--hops`).
+- **From `_moa/layer1_proposer1.md`**: take its precise highlight
+  rendering details (penwidth=2.5, dashed dimming, classDefs
+  `fwForbidPath` / `fwDimmed`).
+- **From `_moa/layer1_proposer2.md`**: take its frozen Cytoscape
+  shape and the HTML-with-CDN-Mermaid embed pattern, but tighten:
+  default `embed="mermaid"`, escape via `html.escape`, no template
+  engine, and pin Mermaid to `mermaid@10`.
+- **From `_moa/layer1_proposer3.md`**: take only `slice_graph`
+  (skipping clustering to preserve byte-pinned tests, as Layer 2
+  argued).
+
+This layer adds ~30% depth on top of Layer 2 by nailing every
+ambiguity that would block implementation: edge ID format,
+deterministic ordering, exact attribute strings, escape rules, CLI
+help text, and the precise wording of every new test assertion so a
+TDD pass can be written without further design.
 
 ## Final concrete spec
 
-### File: `flowwarden/sidechannel.py` (rewrite, but with byte-level
-backward compat for the default `embed_markers` path)
+### File 1: `flowwarden/visualize.py` (extend, do not rewrite)
 
-#### Dataclasses
-
-```python
-@dataclass
-class MarkerSpan:
-    id: str
-    labels: LabelSet
-    body: str
-    start: int = -1
-    end: int = -1
-    mac: str | None = None      # NEW
-    inner: list["MarkerSpan"] = field(default_factory=list)  # NEW
-    confidence: float = 1.0     # NEW (1.0 for marker-preserved spans;
-                                # 0..1 for ngram-recovered spans)
-```
-
-`__eq__` / `__hash__` are NOT auto-generated on this mutable dataclass
-(matches existing behaviour — `MarkerSpan` is currently a plain
-dataclass with no `eq=False`, but it's used in `==` tests via list
-comparison, so we keep field-wise equality by leaving `eq=True` and
-giving `inner` a default factory).
-
-#### `Sidechannel`
+Add at top:
 
 ```python
-class Sidechannel:
-    spans: dict[str, MarkerSpan]
-    secret: bytes  # NEW: 16 random bytes by default
-    _next_id: int
-
-    def reserve_id(self) -> str: ...
-    def register(self, span: MarkerSpan) -> None: ...
-    def labels_for(self, marker_id: str) -> LabelSet: ...
-
-    # NEW
-    def sign(self, sid: str, labels: LabelSet, body: str) -> str:
-        msg = f"{sid}|{','.join(sorted(l.name for l in labels))}|{body}".encode("utf-8")
-        return hmac.new(self.secret, msg, hashlib.sha256).hexdigest()[:16]
-
-    def verify(self, span: MarkerSpan) -> bool:
-        if span.mac is None: return False
-        return hmac.compare_digest(span.mac, self.sign(span.id, span.labels, span.body))
+import html as _html
+import json as _json
+from collections import deque
 ```
 
-#### Visible-XML embed (default, byte-identical to current implementation
-when `signed=False, stealth=False`)
+Add public helpers above `to_dot`:
 
 ```python
-def embed_markers(payload, segments, sidechannel=None, *,
-                  signed: bool = False, stealth: bool = False) -> tuple[str, Sidechannel]:
-    sc = sidechannel or Sidechannel()
-    if stealth: return _embed_stealth(payload, segments, sc, signed=signed)
-    out = payload
-    for text, labels in segments:
-        if not text or not labels: continue
-        idx = out.find(text)
-        if idx == -1: continue
-        sid = sc.reserve_id()
-        label_str = ",".join(sorted(l.name for l in labels))
-        if signed:
-            mac = sc.sign(sid, labels, text)
-            wrap = f'<fw:span id="{sid}" labels="{label_str}" mac="{mac}">{text}</fw:span>'
-        else:
-            wrap = f'<fw:span id="{sid}" labels="{label_str}">{text}</fw:span>'
-        out = out[:idx] + wrap + out[idx + len(text):]
-        sc.register(MarkerSpan(id=sid, labels=labels, body=text,
-                               start=idx, end=idx + len(text),
-                               mac=(sc.sign(sid, labels, text) if signed else None)))
-    return out, sc
+_VIOLATION_DECISIONS = {"FORBID", "forbid", "REQUIRE_FAIL", "require_fail"}
+
+
+def _build_adjacency(graph: ProvenanceGraph) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """Return (out_adj, in_adj). Pure, deterministic."""
+    out_adj: dict[str, list[str]] = {n.id: [] for n in graph.nodes}
+    in_adj: dict[str, list[str]] = {n.id: [] for n in graph.nodes}
+    for e in graph.edges:
+        out_adj.setdefault(e.src, []).append(e.dst)
+        in_adj.setdefault(e.dst, []).append(e.src)
+        # ensure both endpoints are tracked even if not in graph.nodes
+        out_adj.setdefault(e.dst, [])
+        in_adj.setdefault(e.src, [])
+    return out_adj, in_adj
+
+
+def compute_violation_paths(graph: ProvenanceGraph) -> dict[str, set]:
+    """Reverse-BFS from every node whose policy_decision is in
+    {FORBID, REQUIRE_FAIL} (case-insensitive). Returns
+    {"nodes": set[str], "edges": set[tuple[str,str]]}.
+    """
+    _, in_adj = _build_adjacency(graph)
+    seeds = [n.id for n in graph.nodes if (n.policy_decision or "") in _VIOLATION_DECISIONS]
+    nodes: set[str] = set()
+    edges: set[tuple[str, str]] = set()
+    q = deque(seeds)
+    nodes.update(seeds)
+    while q:
+        cur = q.popleft()
+        for prev in in_adj.get(cur, ()):
+            edges.add((prev, cur))
+            if prev not in nodes:
+                nodes.add(prev)
+                q.append(prev)
+    return {"nodes": nodes, "edges": edges}
+
+
+def slice_graph(
+    graph: ProvenanceGraph,
+    *,
+    node_ids: Iterable[str],
+    hops: int = 1,
+) -> ProvenanceGraph:
+    """BFS-expand `node_ids` by `hops` rounds in both directions and
+    return the induced subgraph (run_id preserved)."""
+    out_adj, in_adj = _build_adjacency(graph)
+    keep: set[str] = set(node_ids)
+    frontier = set(keep)
+    for _ in range(max(0, hops)):
+        nxt: set[str] = set()
+        for nid in frontier:
+            nxt.update(out_adj.get(nid, ()))
+            nxt.update(in_adj.get(nid, ()))
+        nxt -= keep
+        keep |= nxt
+        frontier = nxt
+        if not frontier:
+            break
+    sub_nodes = [n for n in graph.nodes if n.id in keep]
+    sub_edges = [e for e in graph.edges if e.src in keep and e.dst in keep]
+    return ProvenanceGraph(run_id=graph.run_id, nodes=sub_nodes, edges=sub_edges)
 ```
 
-#### State-machine parser
+Modify `to_dot` signature to add `highlight: str | None = None`. When
+`highlight is None`, body is byte-identical to today. When
+`highlight == "violations"`:
+* compute paths once;
+* if no violation nodes, render as if `highlight is None`;
+* in the per-node loop, append `, penwidth=2.5, color="#7f1d1d"` to
+  highlighted nodes' attribute string and switch dimmed nodes to
+  `style="filled,rounded,dashed", color="#9ca3af",
+  fontcolor="#6b7280", fillcolor="#f3f4f6"` (overriding the decision
+  fill);
+* in the per-edge loop, when an edge is highlighted, set its attrs
+  to merge a `penwidth=2.5,color="#7f1d1d"` pair into the existing
+  `[label=...]` block (or as the only attrs if no label). Dimmed
+  edges get `color="#9ca3af",style=dashed`.
+* Validate `highlight` is one of `{None, "violations"}` else `ValueError`.
 
-`_walk_tags(payload)` yields events `("open", id, labels_str, mac, span_start, body_start)`,
-`("close", tag_end_offset)`, in source order. Two regex helpers do the
-heavy lifting (the state machine is just the bracket matching):
+Modify `to_mermaid` analogously, with new classDefs:
+```
+classDef fwForbidPath fill:#fecaca,stroke:#7f1d1d,stroke-width:3px,color:#1f2937;
+classDef fwDimmed     fill:#f3f4f6,stroke:#9ca3af,color:#6b7280,stroke-dasharray: 4 2;
+```
+Always emit them when `highlight=="violations"` (even if no nodes
+take them, so the test grep is unconditional once flag is on).
+For each highlighted edge index `i`, append a line
+`linkStyle i stroke:#7f1d1d,stroke-width:3px;`. For each dimmed edge
+index `j`, append `linkStyle j stroke:#9ca3af,stroke-dasharray:4 2;`.
+Edge indices must match `graph.edges` enumeration order, which is the
+exact order edges are emitted by the existing edge loop — keep that
+loop the single source of truth.
+
+Add new exporter:
 
 ```python
-_OPEN_TAG_RE  = re.compile(r'<fw:span\b(?P<attrs>[^>]*)>')
-_CLOSE_TAG_RE = re.compile(r'</fw:span>')
-_ATTR_RE      = re.compile(r'(?P<k>id|labels|mac)\s*=\s*(?P<q>["\'])(?P<v>[^"\']*)(?P=q)')
+def to_cytoscape(graph: ProvenanceGraph) -> dict:
+    nodes = []
+    decisions: dict[str, int] = {}
+    for n in sorted(graph.nodes, key=lambda x: x.id):
+        decisions[n.policy_decision] = decisions.get(n.policy_decision, 0) + 1 if n.policy_decision else decisions.get(n.policy_decision, 0)
+        if n.policy_decision is None:
+            decisions.pop(None, None)
+        br = n.byte_range
+        nodes.append({"data": {
+            "id": n.id, "label": n.name, "kind": n.kind,
+            "decision": n.policy_decision,
+            "labels_in": sorted(l.name for l in n.labels_in),
+            "labels_out": sorted(l.name for l in n.labels_out),
+            "markers_out": list(n.markers_out),
+            "byte_lo": br[0] if br else None,
+            "byte_hi": br[1] if br else None,
+        }})
+    edges = []
+    for i, e in enumerate(graph.edges):
+        edges.append({"data": {
+            "id": f"e{i}", "source": e.src, "target": e.dst,
+            "labels": sorted(l.name for l in e.labels),
+            "channel": e.channel,
+        }})
+    decisions_clean = {k: v for k, v in decisions.items() if k is not None}
+    return {
+        "elements": {"nodes": nodes, "edges": edges},
+        "meta": {
+            "run_id": graph.run_id,
+            "node_count": len(graph.nodes),
+            "edge_count": len(graph.edges),
+            "decisions": decisions_clean,
+        },
+    }
 ```
 
-Use `re.finditer` for both, merge by offset, run a stack:
+(Cleaner: build `decisions` with a single conditional pass — the
+implementation should just do `if n.policy_decision: decisions[n.policy_decision] = decisions.get(n.policy_decision,0)+1`.
+The above is sketch; final code uses the simple form.)
 
-- on `open`: push `(sid, labels_str, mac, body_start_offset, outer_offset)`
-- on `close`: pop, build `MarkerSpan` with `body = payload[body_start:close_start]`,
-  `start = outer_open_start`, `end = close_match.end()`. Append to the
-  parent's `inner` list, or to the top-level result if stack is empty.
-
-This handles arbitrary attribute order, single/double quotes, nesting.
-
-#### Stealth (zero-width) markers
+Add HTML exporter:
 
 ```python
-_STEALTH_OPEN  = "\u2063\u2063"   # ⁣⁣ (two invisible separators)
-_STEALTH_CLOSE = "\u2063\u2064"   # ⁣⁤
-_STEALTH_DIGITS = "\u200b\u200c\u200d\u2060\u2061\u2062\u2065\u206a"  # 8 invisible chars = base-8 digits
+def to_html(graph: ProvenanceGraph, *, title: str | None = None,
+            embed: str = "mermaid") -> str:
+    if embed not in ("mermaid", "cytoscape"):
+        raise ValueError(f"embed must be 'mermaid' or 'cytoscape', got {embed!r}")
+    safe_title = _html.escape(title or f"flowwarden run {graph.run_id or '?'}")
+    rows = []
+    decision_counts: dict[str, int] = {}
+    for n in graph.nodes:
+        if n.policy_decision:
+            decision_counts[n.policy_decision] = decision_counts.get(n.policy_decision, 0) + 1
+        rows.append(
+            "<tr>"
+            f"<td>{_html.escape(n.id)}</td>"
+            f"<td>{_html.escape(n.kind)}</td>"
+            f"<td>{_html.escape(n.name)}</td>"
+            f"<td>{_html.escape(n.policy_decision or '')}</td>"
+            f"<td>{_html.escape(','.join(sorted(l.name for l in n.labels_out)))}</td>"
+            "</tr>"
+        )
+    decision_rows = "".join(
+        f"<tr><td>{_html.escape(k)}</td><td>{v}</td></tr>"
+        for k, v in sorted(decision_counts.items())
+    )
+    if embed == "mermaid":
+        body = (
+            f'<div class="mermaid">\n{to_mermaid(graph)}</div>\n'
+            '<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>\n'
+            "<script>mermaid.initialize({startOnLoad:true,securityLevel:'strict'});</script>\n"
+        )
+    else:
+        payload = _html.escape(_json.dumps(to_cytoscape(graph)))
+        body = (
+            f'<script type="application/json" id="fw-graph">{payload}</script>\n'
+            '<div id="fw-cy" style="height:600px;border:1px solid #e5e7eb;"></div>\n'
+            '<script src="https://cdn.jsdelivr.net/npm/cytoscape@3/dist/cytoscape.min.js"></script>\n'
+            '<script>(function(){var d=JSON.parse(document.getElementById("fw-graph").textContent);'
+            'cytoscape({container:document.getElementById("fw-cy"),elements:d.elements});})();</script>\n'
+        )
+    return (
+        "<!doctype html>\n"
+        f'<html lang="en"><head><meta charset="utf-8"><title>{safe_title}</title>\n'
+        "<style>body{font-family:Helvetica,Arial,sans-serif;margin:1.5em;}"
+        "table{border-collapse:collapse;margin:1em 0;}"
+        "th,td{border:1px solid #d1d5db;padding:.3em .6em;font-size:13px;}"
+        "th{background:#f3f4f6;text-align:left;}"
+        "</style></head><body>\n"
+        f"<h1>{safe_title}</h1>\n"
+        f"{body}"
+        "<h2>Nodes</h2>\n<table id=\"fw-nodes\">"
+        "<thead><tr><th>id</th><th>kind</th><th>name</th><th>decision</th><th>labels_out</th></tr></thead>"
+        f"<tbody>{''.join(rows)}</tbody></table>\n"
+        "<h2>Decisions</h2>\n<table id=\"fw-decisions\">"
+        "<thead><tr><th>decision</th><th>count</th></tr></thead>"
+        f"<tbody>{decision_rows}</tbody></table>\n"
+        "</body></html>\n"
+    )
 ```
 
-`_stealth_encode_id(sid_int) -> str`: encode integer in base-8 using
-`_STEALTH_DIGITS` as the alphabet, terminated by another `\u2063`.
-Labels are *not* embedded inline — the stealth path always relies on
-the in-memory sidechannel id mapping. This means stealth markers
-cannot survive a sidechannel loss, which is acceptable: stealth mode
-is for in-process trust boundaries.
+Update `__all__`:
+```python
+__all__ = ["to_dot", "to_mermaid", "to_cytoscape", "to_html",
+           "compute_violation_paths", "slice_graph"]
+```
 
-`strip_markers` extended to drop both the visible XML and the stealth
-sentinels.
+### File 2: `flowwarden/__init__.py`
+Re-export the four new symbols, append to `__all__`.
 
-#### Recovery upgrade
+### File 3: `flowwarden/cli.py::cmd_graph`
+
+Update `--format` choices to `["dot", "mermaid", "cytoscape", "html"]`.
+Add:
+```
+gr.add_argument("--highlight", choices=["violations"], default=None)
+gr.add_argument("--focus", default=None,
+                help="comma-separated node ids; restrict graph to their neighbourhood")
+gr.add_argument("--hops", type=int, default=1)
+```
+In `cmd_graph`:
+* If `args.focus`, parse comma-separated ids and call
+  `slice_graph(graph, node_ids=ids, hops=args.hops)`.
+* Dispatch on `fmt`:
+  * `dot` / `mermaid` → pass `highlight=args.highlight`.
+  * `cytoscape` → `json.dumps(to_cytoscape(graph), indent=2,
+    sort_keys=True)`.
+  * `html` → `to_html(graph, title=title, embed="mermaid")`.
+
+### File 4: `tests/test_visualize.py` — append, do not edit existing
+
+Add (full assertion text given so impl is unambiguous):
 
 ```python
-_NORMALISE_RE = re.compile(r'[^a-z0-9]+')
-_DIGIT_RUN_RE = re.compile(r'\d{4,}')
+def test_compute_violation_paths_reverse_reachability():
+    g = ProvenanceGraph(run_id="r")
+    for nid, dec in [("a", None), ("b", None), ("c", "FORBID"), ("d", None)]:
+        g.nodes.append(ProvenanceNode(id=nid, kind="tool_call", name=nid, policy_decision=dec))
+    g.edges += [
+        ProvenanceEdge(src="a", dst="b"),
+        ProvenanceEdge(src="b", dst="c"),
+        ProvenanceEdge(src="d", dst="d"),  # self-loop, unrelated
+    ]
+    paths = compute_violation_paths(g)
+    assert paths["nodes"] == {"a", "b", "c"}
+    assert ("a", "b") in paths["edges"] and ("b", "c") in paths["edges"]
+    assert "d" not in paths["nodes"]
 
-def _normalise(s: str) -> str:
-    s = s.lower()
-    s = _DIGIT_RUN_RE.sub(lambda m: f"<num{len(m.group(0))}>", s)
-    s = _NORMALISE_RE.sub(' ', s).strip()
-    return s
 
-def _ngrams(s: str, n: int = 4) -> set[str]:
-    s = _normalise(s)
-    if len(s) < n: return {s} if s else set()
-    return {s[i:i+n] for i in range(len(s) - n + 1)}
-
-def _ngram_sim(a: str, b: str, n: int = 4) -> float:
-    A, B = _ngrams(a, n), _ngrams(b, n)
-    if not A or not B: return 0.0
-    return len(A & B) / len(A | B)
-
-def _best_window(output: str, body: str, threshold: float, n: int) -> tuple[int, int, float]:
-    L = max(1, len(body))
-    lo, hi = max(n, int(L * 0.6)), int(L * 1.5) + 1
-    best = (-1, -1, 0.0)
-    step = max(1, L // 8)  # coarse stride for speed
-    for w in range(lo, hi, max(1, (hi - lo) // 8)):
-        for i in range(0, max(1, len(output) - w + 1), step):
-            sim = _ngram_sim(output[i:i+w], body, n)
-            if sim > best[2]:
-                best = (i, i+w, sim)
-    return best if best[2] >= threshold else (-1, -1, 0.0)
+def test_slice_graph_neighbourhood():
+    g = ProvenanceGraph(run_id="r")
+    for nid in "abcde":
+        g.nodes.append(ProvenanceNode(id=nid, kind="tool_call", name=nid))
+    for s, t in [("a","b"),("b","c"),("c","d"),("d","e")]:
+        g.edges.append(ProvenanceEdge(src=s, dst=t))
+    s1 = slice_graph(g, node_ids=["c"], hops=1)
+    assert {n.id for n in s1.nodes} == {"b", "c", "d"}
+    s2 = slice_graph(g, node_ids=["c"], hops=2)
+    assert {n.id for n in s2.nodes} == {"a", "b", "c", "d", "e"}
 ```
 
-`approximate_label_recovery(output, sc, threshold=0.6, *, method="jaccard", n=4)`:
+`test_violation_path_highlighting_in_dot` and
+`test_violation_path_highlighting_in_mermaid` use the existing
+`_run_with_violation()` helper (or build one inline, see helpers in
+`tests/test_visualize.py`). Assertions:
+* DOT contains `penwidth=2.5` AND a `dashed` token (proof of dim).
+* Mermaid contains `classDef fwForbidPath`, the FORBID node id is
+  assigned to that class, and contains `class ` ... ` fwDimmed;`.
 
-- `method="jaccard"` — preserve the EXACT existing arithmetic so
-  `test_approximate_recovery_jaccard_arithmetic` keeps passing.
-- `method="ngram"` — for each known span, compute `_best_window`;
-  if found, emit a `MarkerSpan` with real `(start, end)` and
-  `confidence` set to the n-gram similarity.
+`test_to_cytoscape_round_trip` builds a real run, asserts
+`json.loads(json.dumps(to_cytoscape(g)))` equals the original,
+`meta.node_count == len(g.nodes)`, `meta.edge_count == len(g.edges)`,
+and edge IDs are `e0`, `e1`, ...
 
-Default kept as `method="jaccard"` to minimise behaviour churn for
-existing callers (calibration, redaction tests). New callers should
-opt into `method="ngram"`.
+`test_to_html_self_contained` asserts:
+* starts with `<!doctype html>`;
+* contains `<title>` containing the run id (escaped);
+* contains `mermaid.initialize`;
+* contains every node id from the graph at least once;
+* contains the `<table id="fw-nodes">` and `<table id="fw-decisions">`
+  markers.
 
-### Tests added to `tests/test_sidechannel.py`
+`test_cli_graph_html_format` calls `main(["graph", str(runlog),
+"--format", "html", "--output", str(out)])`, asserts return code 0
+and `out.read_text().startswith("<!doctype html>")`.
 
-All must pass; existing tests in the file must remain unchanged and
-keep passing.
+`test_cli_graph_highlight_flag` calls `main([..., "--format", "dot",
+"--highlight", "violations", "--output", str(out)])` on a runlog that
+contains a violation; asserts `penwidth=2.5` in the output.
 
-1. `test_signed_round_trip` — embed 3 spans with `signed=True`, parse
-   with `require_signed=True`, recover all 3.
-2. `test_forgery_rejected_with_require_signed` — inject hand-crafted
-   `<fw:span id="42" labels="public" mac="0"*16>x</fw:span>` into a
-   payload, parse with `require_signed=True` → 0 accepted, 1 rejected
-   via `parse_markers_with_rejections`.
-3. `test_body_tamper_breaks_mac` — mutate one body char inside a
-   signed span → mac fails verification.
-4. `test_cross_sidechannel_isolation` — sign with `sc_a`, verify with
-   `sc_b` (different secret) → 0 verified.
-5. `test_default_overhead_unchanged` — re-pin
-   `len(out) == len(text) + 39` for the default unsigned visible path.
-6. `test_attribute_order_tolerance` — `<fw:span labels="x" id="1">…`
-   parses identically.
-7. `test_single_quote_tolerance` — `<fw:span id='1' labels='x'>…`
-   parses correctly.
-8. `test_nested_spans_join_labels` — outer span with one inner span;
-   `label_at(payload, mid_inner_offset, sc)` returns join of both
-   label sets.
-9. `test_stealth_round_trip` — embed 2 stealth spans, parse, recover
-   labels, `strip_markers(out)` equals the original visible payload.
-10. `test_stealth_invisibility` — every char in the stealth marker
-    bytes has `unicodedata.category(c) in {"Cf"}` (format chars,
-    invisible).
-11. `test_ngram_whitespace_robust` — body `"4111-1111-1111-1234"`,
-    output `"the card 4111 1111 1111 1234 was charged"`,
-    `method="ngram"` with threshold 0.5 recovers; recovered substring
-    equals `"4111 1111 1111 1234"` (real boundaries).
-12. `test_ngram_digit_normalisation` — body `"123-45-6789"`, output
-    contains `"###-##-6789"` — at threshold 0.4 with ngram, recovery
-    happens (digit normaliser collapses both to `<num...>` shape).
-13. `test_jaccard_backward_compat` — re-runs the existing arithmetic
-    (jaccard=0.4 case) explicitly through the new code path.
+### Determinism guarantees (must hold)
+* `to_cytoscape`: nodes sorted by id, edges in `graph.edges` order.
+* `to_html`: deterministic given a deterministic `to_mermaid`.
+* All new outputs end with `\n`.
 
-### LOC budget (final)
+## Out of scope (explicit)
+* Clustering / subgraphs (Proposer 3) — defer.
+* SVG renderer.
+* No new pip deps. Pure stdlib.
 
-- `flowwarden/sidechannel.py`: from 175 → ~430 LOC.
-- `tests/test_sidechannel.py`: from 138 → ~340 LOC.
-
-### Verification command
-
-`pytest -x -q` — must pass with all 190 existing + 13 new tests.
-
-### Single coherent theme (CONSTITUTION rule 2)
-
-> "Hardened sidechannel": tamper-evident (HMAC), structurally robust
-> (state-machine parser, attribute-order/quote tolerance, nested
-> spans), UX-clean (stealth zero-width mode), and quantitatively
-> better at fallback recovery (char-n-gram + digit normalisation +
-> sliding-window localisation). All four sub-themes attach to the
-> same module and the same threat model.
-
-## Apply this layer (action)
-
-Implement `flowwarden/sidechannel.py` per the above; add the 13 tests;
-run `pytest -x -q`; iterate until green. No edits to `kitchensink/`.
+## Definition of done
+* `pytest -x -q` is green (the previous 249 plus 7 new tests).
+* `flowwarden/visualize.py` line count grows but no public function
+  signature is broken.
+* `flowwarden graph --format html` produces a self-contained HTML
+  page that opens in a browser and renders the DAG via Mermaid CDN.

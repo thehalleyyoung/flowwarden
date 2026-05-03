@@ -21,11 +21,22 @@ from pathlib import Path
 from . import parse_policy
 from .provenance.attestation import (
     ProvenanceAttestation,
+    attestation_from_json,
     sign_attestation,
+    sign_attestation_ed25519,
     verify_attestation,
+    verify_attestation_ed25519,
 )
+from .provenance.signing import SignerKey, signers_of
 from .runlog import ExplainSelector, RunLog, render_explain
 from .static import analyse_flows, discover_tools, to_sarif
+from .regression import (
+    RegressionThresholds,
+    analyze as regression_analyze,
+    summarize_runs as regression_summarize_runs,
+    to_json as regression_to_json,
+    to_markdown as regression_to_markdown,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -125,16 +136,28 @@ def cmd_trace(args: argparse.Namespace) -> int:
 
 def cmd_graph(args: argparse.Namespace) -> int:
     """Render a saved run-log's provenance DAG as DOT or Mermaid."""
-    from .visualize import to_dot, to_mermaid
+    from .visualize import (
+        to_dot, to_mermaid, to_cytoscape, to_html, slice_graph,
+    )
 
     log = RunLog.read(args.runlog)
     graph = log.to_graph()
+    if getattr(args, "focus", None):
+        ids = [s for s in args.focus.split(",") if s.strip()]
+        graph = slice_graph(graph, node_ids=ids, hops=args.hops)
     fmt = args.format
     title = args.title or f"flowwarden run {log.run_id() or '?'}"
+    highlight = getattr(args, "highlight", None)
     if fmt == "dot":
-        out = to_dot(graph, title=title, rankdir=args.rankdir)
+        out = to_dot(graph, title=title, rankdir=args.rankdir,
+                     highlight=highlight)
     elif fmt == "mermaid":
-        out = to_mermaid(graph, title=title, direction=args.rankdir)
+        out = to_mermaid(graph, title=title, direction=args.rankdir,
+                         highlight=highlight)
+    elif fmt == "cytoscape":
+        out = json.dumps(to_cytoscape(graph), indent=2, sort_keys=True) + "\n"
+    elif fmt == "html":
+        out = to_html(graph, title=title, embed="mermaid")
     else:  # pragma: no cover  (argparse choices guards this)
         print(f"ERROR: unknown format {fmt!r}", file=sys.stderr)
         return 2
@@ -200,29 +223,40 @@ def cmd_attest(args: argparse.Namespace) -> int:
         policy_version=policy_version,
         policy_decisions=decisions,
     )
-    secret = _secret_from_env(args.secret_env)
-    sign_attestation(att, secret)
+    algo = getattr(args, "algo", "hmac")
+    if algo == "ed25519":
+        key = _load_ed25519_key(args)
+        sign_attestation_ed25519(att, key)
+        sig_short = att.signature_chain[-1]["sig"][:32]
+    else:
+        secret = _secret_from_env(args.secret_env)
+        sign_attestation(att, secret)
+        sig_short = att.sig[:32]
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(att.to_json(), indent=2), encoding="utf-8")
-    print(f"OK: signed attestation written to {out_path}  ({att.sig[:32]}...)")
+    print(f"OK: signed attestation written to {out_path}  ({sig_short}...)")
     return 0
 
 
 def cmd_verify(args: argparse.Namespace) -> int:
     body = json.loads(Path(args.attestation).read_text(encoding="utf-8"))
-    sig = body.pop("sig", "")
-    att = ProvenanceAttestation(
-        run_id=body.get("run_id", ""),
-        response_hash=body.get("response_hash", ""),
-        provenance_graph_hash=body.get("provenance_graph_hash", ""),
-        label_inheritance=body.get("label_inheritance", []),
-        policy_version=body.get("policy_version", ""),
-        policy_decisions=body.get("policy_decisions", []),
-        signer=body.get("signer", ""),
-        sig=sig,
-        schema=body.get("schema", "cyclonedx-ai/1.0-flowwarden"),
-    )
+    att = attestation_from_json(body)
+    algo = getattr(args, "algo", None)
+    # Auto-detect: ed25519 if a chain is present and no algo override.
+    if algo is None:
+        algo = "ed25519" if att.signature_chain else "hmac"
+    if algo == "ed25519":
+        ok = verify_attestation_ed25519(att)
+        if ok:
+            signers = ", ".join(att.chain_signers())
+            print(
+                f"OK: attestation {Path(args.attestation).name} verified  "
+                f"chain={len(att.signature_chain)} signer(s): {signers}"
+            )
+            return 0
+        print("FAIL: Ed25519 signature chain did not verify", file=sys.stderr)
+        return 1
     secret = _secret_from_env(args.secret_env)
     ok = verify_attestation(att, secret)
     if ok:
@@ -230,6 +264,57 @@ def cmd_verify(args: argparse.Namespace) -> int:
         return 0
     print("FAIL: attestation signature did not verify", file=sys.stderr)
     return 1
+
+
+def cmd_keygen(args: argparse.Namespace) -> int:
+    """Generate a new Ed25519 signer key and write it as a JSON keyfile."""
+    if args.seed_hex:
+        key = SignerKey.from_seed_hex(args.seed_hex)
+    else:
+        key = SignerKey.generate()
+    out_path = Path(args.output)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    key.to_keyfile(out_path)
+    try:
+        os.chmod(out_path, 0o600)
+    except OSError:  # pragma: no cover  (best-effort on non-POSIX FS)
+        pass
+    print(f"OK: Ed25519 keyfile written to {out_path}")
+    print(f"     did:  {key.did}")
+    return 0
+
+
+def cmd_countersign(args: argparse.Namespace) -> int:
+    """Append an additional Ed25519 signature to an existing attestation."""
+    body = json.loads(Path(args.attestation).read_text(encoding="utf-8"))
+    att = attestation_from_json(body)
+    if not att.signature_chain:
+        # Bootstrap a chain by treating the existing body as round-zero.
+        pass
+    key = _load_ed25519_key(args)
+    sign_attestation_ed25519(att, key)
+    out_path = Path(args.output) if args.output else Path(args.attestation)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(att.to_json(), indent=2), encoding="utf-8")
+    print(
+        f"OK: countersigned ({len(att.signature_chain)} signatures total)  "
+        f"-> {out_path}"
+    )
+    print(f"    signers: {', '.join(att.chain_signers())}")
+    return 0
+
+
+def _load_ed25519_key(args: argparse.Namespace) -> SignerKey:
+    if getattr(args, "key", None):
+        return SignerKey.from_keyfile(args.key)
+    seed_env = getattr(args, "seed_env", None) or "FLOWWARDEN_ED25519_SEED_HEX"
+    seed_hex = os.environ.get(seed_env)
+    if not seed_hex:
+        raise SystemExit(
+            f"ERROR: --key KEYFILE not given and ${seed_env} is empty; "
+            f"run `flowwarden keygen --output PATH` first."
+        )
+    return SignerKey.from_seed_hex(seed_hex)
 
 
 def _secret_from_env(name: str) -> bytes:
@@ -724,6 +809,47 @@ def cmd_bench_llm_replay(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# regression
+# ---------------------------------------------------------------------------
+
+
+def cmd_regression(args: argparse.Namespace) -> int:
+    try:
+        baseline = regression_summarize_runs(args.baseline)
+        current = regression_summarize_runs(args.current)
+    except FileNotFoundError as e:
+        print(f"flowwarden regression: {e}", file=sys.stderr)
+        return 2
+
+    th = RegressionThresholds(
+        min_marker_preservation=args.min_marker_preservation,
+        min_label_coverage=args.min_label_coverage,
+        max_marker_preservation_drop=args.max_marker_preservation_drop,
+        max_label_coverage_drop=args.max_label_coverage_drop,
+        max_violation_increase_pct=args.max_violation_increase_pct,
+    )
+    report = regression_analyze(baseline, current, th)
+
+    fmt = args.format
+    if fmt == "json":
+        out = regression_to_json(report)
+    elif fmt == "markdown":
+        out = regression_to_markdown(report)
+    else:  # pragma: no cover  (argparse choices guards this)
+        raise ValueError(fmt)
+
+    if args.output:
+        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.output).write_text(out, encoding="utf-8")
+    else:
+        print(out)
+
+    if args.fail_on_regression and report.regressed:
+        return 1
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
@@ -755,13 +881,20 @@ def main(argv: list[str] | None = None) -> int:
 
     gr = sub.add_parser("graph", help="render run-log provenance DAG as DOT or Mermaid")
     gr.add_argument("runlog")
-    gr.add_argument("--format", choices=["dot", "mermaid"], default="dot")
+    gr.add_argument("--format", choices=["dot", "mermaid", "cytoscape", "html"],
+                    default="dot")
     gr.add_argument("--rankdir", default="LR",
                     choices=["LR", "TB", "RL", "BT"],
                     help="layout direction (default LR)")
     gr.add_argument("--title", default=None, help="optional graph title")
     gr.add_argument("--output", default=None,
                     help="write to this path; default: stdout")
+    gr.add_argument("--highlight", choices=["violations"], default=None,
+                    help="emphasise nodes/edges on the path to a FORBID/REQUIRE_FAIL node")
+    gr.add_argument("--focus", default=None,
+                    help="comma-separated node ids to centre the view on")
+    gr.add_argument("--hops", type=int, default=1,
+                    help="BFS radius around --focus nodes (default 1)")
     gr.set_defaults(fn=cmd_graph)
 
     rd = sub.add_parser("redactions", help="list redactions applied during a run")
@@ -776,13 +909,36 @@ def main(argv: list[str] | None = None) -> int:
     at.add_argument("--policy", default=None)
     at.add_argument("--secret-env", default="FLOWWARDEN_SIGNING_KEY")
     at.add_argument("--output", required=True)
+    at.add_argument("--algo", choices=["hmac", "ed25519"], default="hmac",
+                    help="signature algorithm (default hmac; ed25519 emits a chain)")
+    at.add_argument("--key", default=None,
+                    help="path to an Ed25519 keyfile (created with `flowwarden keygen`)")
+    at.add_argument("--seed-env", default="FLOWWARDEN_ED25519_SEED_HEX",
+                    help="env var holding hex-encoded 32-byte Ed25519 seed (fallback if --key omitted)")
     at.set_defaults(fn=cmd_attest)
 
     vr = sub.add_parser("verify", help="verify an attestation signature")
     vr.add_argument("attestation")
     vr.add_argument("--secret-env", default="FLOWWARDEN_SIGNING_KEY")
     vr.add_argument("--policy", default=None)
+    vr.add_argument("--algo", choices=["hmac", "ed25519"], default=None,
+                    help="force algorithm; auto-detected from the file when omitted")
     vr.set_defaults(fn=cmd_verify)
+
+    kg = sub.add_parser("keygen", help="generate an Ed25519 signer keyfile (m6)")
+    kg.add_argument("--output", required=True, help="path to write the JSON keyfile")
+    kg.add_argument("--seed-hex", default=None,
+                    help="optional fixed 32-byte hex seed (deterministic; otherwise random)")
+    kg.set_defaults(fn=cmd_keygen)
+
+    cs = sub.add_parser("countersign",
+                        help="append an Ed25519 signature to an existing attestation")
+    cs.add_argument("attestation")
+    cs.add_argument("--key", default=None, help="Ed25519 keyfile (see `flowwarden keygen`)")
+    cs.add_argument("--seed-env", default="FLOWWARDEN_ED25519_SEED_HEX")
+    cs.add_argument("--output", default=None,
+                    help="write the new attestation here; default: overwrite the input")
+    cs.set_defaults(fn=cmd_countersign)
 
     bn = sub.add_parser("bench", help="sidechannel preservation benchmark")
     bn.add_argument("--tools", type=int, default=20)
@@ -858,6 +1014,31 @@ def main(argv: list[str] | None = None) -> int:
     br.add_argument("--min-total-recovery", type=float, default=None,
                     help="exit 1 if any class total_recovery falls below this")
     br.set_defaults(fn=cmd_bench_llm_replay)
+
+    rg = sub.add_parser(
+        "regression",
+        help="cross-run regression dashboard (compare baseline run-logs to current run-logs)",
+    )
+    rg.add_argument("--baseline", action="append", required=True,
+                    help="baseline run-log path / glob / directory (repeatable)")
+    rg.add_argument("--current", action="append", required=True,
+                    help="current run-log path / glob / directory (repeatable)")
+    rg.add_argument("--format", choices=["json", "markdown"], default="json")
+    rg.add_argument("--output", default=None,
+                    help="write report to this path; default: stdout")
+    rg.add_argument("--min-marker-preservation", type=float, default=0.995,
+                    help="absolute floor for marker preservation rate (README target)")
+    rg.add_argument("--min-label-coverage", type=float, default=0.95,
+                    help="absolute floor for label coverage (README provenance_coverage)")
+    rg.add_argument("--max-marker-preservation-drop", type=float, default=0.01,
+                    help="largest tolerated drop in marker preservation rate")
+    rg.add_argument("--max-label-coverage-drop", type=float, default=0.02,
+                    help="largest tolerated drop in label coverage")
+    rg.add_argument("--max-violation-increase-pct", type=float, default=0.0,
+                    help="largest tolerated %% increase in violation count")
+    rg.add_argument("--fail-on-regression", action="store_true",
+                    help="exit 1 if a regression-class alert fires")
+    rg.set_defaults(fn=cmd_regression)
 
     args = p.parse_args(argv)
     return args.fn(args)

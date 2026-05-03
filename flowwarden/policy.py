@@ -24,6 +24,11 @@ GOFAI smells). Grammar (v1, additive over v0):
     require_rule   := 'require' ('provenance_coverage' '(' NUMBER ')'
                                 | 'attestation' '(' 'signed' '=' BOOL ')')
                       'at' sink_pred
+                    | 'require' event_pred 'before' sink_pred
+                                [ 'when' event_pred 'preceded' ]
+    event_pred     := sink_pred | IDENT       -- IDENT names a custom
+                                                 agent-emitted event
+                                                 (e.g. authority_check)
     config_rule    := 'config' IDENT '=' (NUMBER | STRING)
                       [ 'for' 'task' '(' STRING ')' ]
 
@@ -67,6 +72,7 @@ _KEYWORDS = frozenset({
     "propagate", "to_output",
     "true", "false",
     "provenance_coverage", "attestation", "signed",
+    "before", "when", "preceded",
 })
 
 _TOKEN_SPEC: list[tuple[str, str]] = [
@@ -439,6 +445,108 @@ class Rule:
 
 
 @dataclass
+class EventPredicate:
+    """Matches an entry in the AgentRun event log.
+
+    Two shapes:
+
+    * ``kind="event"``: matches a custom agent-emitted event whose
+      name equals (or fnmatches) ``pattern``. Emitted via
+      ``AgentRun.declare_event(name)``.
+    * ``kind in ("tool","llm_call","sink")``: matches a sink event
+      of that kind whose name fnmatches ``pattern`` — these are
+      auto-recorded by ``invoke_tool`` / ``llm_call``.
+    """
+    kind: str
+    pattern: str
+
+    def matches_event(self, ev: dict[str, Any]) -> bool:
+        if ev.get("kind") != self.kind:
+            return False
+        return fnmatch.fnmatchcase(ev.get("name", ""), self.pattern)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"kind": self.kind, "pattern": self.pattern}
+
+    def __str__(self) -> str:
+        if self.kind == "event":
+            return self.pattern
+        return f"{self.kind}({self.pattern})"
+
+
+@dataclass
+class TemporalRule:
+    """``require <event> before <sink> [when <event> preceded]``.
+
+    Semantics on a tool/llm sink invocation matching ``sink``:
+
+    * If ``when_preceded`` is None, ``required_event`` must have
+      been emitted at least once before this invocation.
+    * If ``when_preceded`` is set, the rule is only enforced when
+      ``when_preceded`` event has occurred earlier; in that case
+      ``required_event`` must occur AFTER the most recent
+      ``when_preceded`` event AND before the current invocation.
+
+    Failure raises ``FlowViolation`` at runtime.
+    """
+    required_event: EventPredicate
+    sink: SinkPredicate
+    when_preceded: EventPredicate | None = None
+    raw: str = ""
+    line: int = 0
+
+    def __str__(self) -> str:
+        if self.raw:
+            return self.raw
+        s = f"require {self.required_event} before {self.sink}"
+        if self.when_preceded is not None:
+            s += f" when {self.when_preceded} preceded"
+        return s
+
+    def evaluate(self, *, kind: str, name: str, event_log: list[dict[str, Any]]) -> bool:
+        """Return True if the temporal precondition holds for this sink."""
+        if not self.sink.matches(kind=kind, name=name):
+            return True  # rule does not apply
+        if self.when_preceded is not None:
+            # Find most-recent matching ``when_preceded`` event index;
+            # if none, the rule is vacuously satisfied.
+            anchor_idx: int | None = None
+            for i, ev in enumerate(event_log):
+                if self.when_preceded.matches_event(ev):
+                    anchor_idx = i
+            if anchor_idx is None:
+                return True
+            # Required event must appear strictly after the anchor.
+            for ev in event_log[anchor_idx + 1:]:
+                if self.required_event.matches_event(ev):
+                    return True
+            return False
+        # Unconditional form: required event must have happened at all.
+        return any(self.required_event.matches_event(ev) for ev in event_log)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "kind": "temporal",
+            "required_event": self.required_event.to_dict(),
+            "sink": self.sink.to_dict(),
+            "when_preceded": self.when_preceded.to_dict() if self.when_preceded else None,
+            "raw": self.raw,
+            "line": self.line,
+        }
+
+    @staticmethod
+    def from_dict(d: dict[str, Any]) -> "TemporalRule":
+        wp = d.get("when_preceded")
+        return TemporalRule(
+            required_event=EventPredicate(**d["required_event"]),
+            sink=SinkPredicate(**d["sink"]),
+            when_preceded=EventPredicate(**wp) if wp else None,
+            raw=d.get("raw", ""),
+            line=d.get("line", 0),
+        )
+
+
+@dataclass
 class ConfigEntry:
     key: str
     value: Any
@@ -452,6 +560,7 @@ class ConfigEntry:
 class Policy:
     rules: list[Rule] = field(default_factory=list)
     config: list[ConfigEntry] = field(default_factory=list)
+    temporal_rules: list[TemporalRule] = field(default_factory=list)
     source: str = ""
     version: str = "v1"
 
@@ -512,11 +621,33 @@ class Policy:
             return Decision.REQUIRE_OK if signed == bool(rule.requirement_arg) else Decision.REQUIRE_FAIL
         return Decision.REQUIRE_OK
 
+    def evaluate_temporal(
+        self,
+        *,
+        kind: str,
+        name: str,
+        event_log: list[dict[str, Any]],
+    ) -> list[tuple[TemporalRule, Decision]]:
+        """Evaluate every applicable temporal rule against ``event_log``.
+
+        Returns ``(rule, REQUIRE_OK | REQUIRE_FAIL)`` for each rule
+        whose ``sink`` matches (kind, name). Caller decides what to
+        do on ``REQUIRE_FAIL`` (the runtime raises ``FlowViolation``).
+        """
+        out: list[tuple[TemporalRule, Decision]] = []
+        for rule in self.temporal_rules:
+            if not rule.sink.matches(kind=kind, name=name):
+                continue
+            ok = rule.evaluate(kind=kind, name=name, event_log=event_log)
+            out.append((rule, Decision.REQUIRE_OK if ok else Decision.REQUIRE_FAIL))
+        return out
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "version": self.version,
             "rules": [r.to_dict() for r in self.rules],
             "config": [c.to_dict() for c in self.config],
+            "temporal_rules": [r.to_dict() for r in self.temporal_rules],
         }
 
     @staticmethod
@@ -524,19 +655,30 @@ class Policy:
         pol = Policy(version=d.get("version", "v1"))
         pol.rules = [Rule.from_dict(r) for r in d.get("rules", [])]
         pol.config = [ConfigEntry(**c) for c in d.get("config", [])]
+        pol.temporal_rules = [TemporalRule.from_dict(r) for r in d.get("temporal_rules", [])]
         return pol
 
 
 def combine_decisions(decisions: list[tuple[Rule, Decision]]) -> Decision:
     """Collapse a list of (rule, decision) pairs into one verdict.
 
-    Precedence: FORBID > REDACT > ALLOW. With no matches the default
-    is ALLOW, matching the runtime's existing permit-by-default.
+    Precedence (high to low): FORBID = REQUIRE_FAIL > REDACT > ALLOW =
+    REQUIRE_OK. With no matches the default is ALLOW, matching the
+    runtime's existing permit-by-default. Any unknown Decision value
+    is treated as FORBID (fail-closed) so a future enum addition can't
+    silently downgrade to ALLOW.
     """
-    order = {Decision.FORBID: 3, Decision.REDACT: 2, Decision.ALLOW: 1}
+    order = {
+        Decision.FORBID: 3,
+        Decision.REQUIRE_FAIL: 3,
+        Decision.REDACT: 2,
+        Decision.ALLOW: 1,
+        Decision.REQUIRE_OK: 1,
+    }
     if not decisions:
         return Decision.ALLOW
-    return max((d for _, d in decisions), key=lambda d: order.get(d, 0))
+    # Fail-closed: unknown decisions default to FORBID-tier priority.
+    return max((d for _, d in decisions), key=lambda d: order.get(d, 3))
 
 
 # ---------------------------------------------------------------------------
@@ -603,7 +745,14 @@ class _Parser:
             elif tok.kind == "KW_REDACT":
                 rule = self._parse_flow_rule("redact")
             elif tok.kind == "KW_REQUIRE":
-                rule = self._parse_require_rule()
+                rule_or_temporal = self._parse_require_rule()
+                if isinstance(rule_or_temporal, TemporalRule):
+                    self._accept("DOT")
+                    rule_or_temporal.line = start_line
+                    rule_or_temporal.raw = self._src_line(start_line).strip()
+                    policy.temporal_rules.append(rule_or_temporal)
+                    continue
+                rule = rule_or_temporal
             elif tok.kind == "KW_CONFIG":
                 self._parse_config_rule(policy)
                 self._accept("DOT")
@@ -776,16 +925,22 @@ class _Parser:
 
     # -- require ---------------------------------------------------------
 
-    def _parse_require_rule(self) -> Rule:
+    def _parse_require_rule(self) -> "Rule | TemporalRule":
         self._advance()  # 'require'
-        head = self._advance()
+        head = self._peek()
         if head.kind == "KW_PROVENANCE_COVERAGE":
+            self._advance()
             self._expect("LPAREN", label="'('")
             num = self._expect("NUMBER", label="number")
             self._expect("RPAREN", label="')'")
-            arg = float(num.value)
+            arg: Any = float(num.value)
             req = "provenance_coverage"
-        elif head.kind == "KW_ATTESTATION":
+            self._expect("KW_AT", label="'at'")
+            sink = self._parse_sink_pred()
+            return Rule(kind="require", label=None, sink=sink,
+                        requirement=req, requirement_arg=arg)
+        if head.kind == "KW_ATTESTATION":
+            self._advance()
             self._expect("LPAREN", label="'('")
             self._expect("KW_SIGNED", label="'signed'")
             self._expect("EQUALS", label="'='")
@@ -795,13 +950,32 @@ class _Parser:
             arg = bool_tok.kind == "KW_TRUE"
             self._expect("RPAREN", label="')'")
             req = "attestation_signed"
-        else:
-            self._fail(head, expected="provenance_coverage|attestation")
-            req, arg = "", 0  # unreachable
-        self._expect("KW_AT", label="'at'")
+            self._expect("KW_AT", label="'at'")
+            sink = self._parse_sink_pred()
+            return Rule(kind="require", label=None, sink=sink,
+                        requirement=req, requirement_arg=arg)
+        # Temporal form: ``require <event> before <sink>
+        #                 [when <event> preceded]``
+        required = self._parse_event_pred()
+        self._expect("KW_BEFORE", label="'before'")
         sink = self._parse_sink_pred()
-        return Rule(kind="require", label=None, sink=sink,
-                    requirement=req, requirement_arg=arg)
+        when_ev: EventPredicate | None = None
+        if self._accept("KW_WHEN"):
+            when_ev = self._parse_event_pred()
+            self._expect("KW_PRECEDED", label="'preceded'")
+        return TemporalRule(required_event=required, sink=sink, when_preceded=when_ev)
+
+    def _parse_event_pred(self) -> EventPredicate:
+        """Parse either ``tool(p)``/``llm_call(p)``/``sink(p)`` or a bare IDENT."""
+        tok = self._peek()
+        if tok.kind in ("KW_TOOL", "KW_LLM_CALL", "KW_SINK"):
+            sp = self._parse_sink_pred()
+            return EventPredicate(kind=sp.kind, pattern=sp.pattern)
+        if tok.kind == "IDENT":
+            self._advance()
+            return EventPredicate(kind="event", pattern=tok.value)
+        self._fail(tok, expected="event name or tool(...)/llm_call(...)/sink(...)")
+        return EventPredicate(kind="event", pattern="")  # unreachable
 
     # -- config ----------------------------------------------------------
 

@@ -1,81 +1,49 @@
-# Proposer 1 — Cryptographic integrity for markers (HMAC-signed spans)
+# Proposer 1 — Audit-first framing
 
-## Target
-`flowwarden/sidechannel.py`. Current weakness: although registered ids are
-authoritative against `labels=` tampering (see
-`test_marker_id_is_authoritative_against_inline_tampering`), `parse_markers`
-falls back to the inline `labels=` attribute for **unknown** ids
-(`test_unknown_id_falls_back_to_inline_attribute`). An LLM that emits a
-hand-crafted `<fw:span id="999" labels="public">leaked-card</fw:span>` can
-laundering a `secret` byte stream into a `public`-labelled output.
+**Module under improvement**: `flowwarden/visualize.py`.
 
-## Proposal: HMAC-signed marker ids
+## Framing
+An incident responder opens a run-log to answer one question: *which
+labelled bytes reached which sink?* The current `to_dot`/`to_mermaid`
+output treats every node uniformly. A real auditor wants the
+violation path to *pop* visually and the boring nodes to fade out.
 
-Add an opt-in `mac="…"` attribute on each marker, computed as
-`hmac_sha256(secret, f"{id}|{sorted_label_names}|{body}")[:16]`. The secret
-lives on the `Sidechannel` (per-call ephemeral; `secrets.token_bytes(16)`
-default). The parser, when `require_signed=True`, rejects every span whose
-mac doesn't match — including LLM-fabricated ids.
+## Concrete additions
 
-### API surface added to `flowwarden/sidechannel.py`
+1. **`compute_violation_paths(graph) -> dict[str, set[str]]`** —
+   reverse-BFS from every node whose `policy_decision` starts with
+   `FORBID` or `REQUIRE_FAIL`. Returns `{"nodes": set[str], "edges":
+   set[(src,dst)]}`. Pure, deterministic, unit-testable in isolation.
 
-- `Sidechannel(secret: bytes | None = None)` — default-generated 128-bit
-  secret.
-- `Sidechannel.sign(id: str, labels: LabelSet, body: str) -> str` — returns
-  a 16-hex-char tag.
-- `Sidechannel.verify(span: MarkerSpan) -> bool` — compares stored vs.
-  recomputed mac.
-- `MarkerSpan.mac: str | None` — populated when present in source text.
-- `embed_markers(payload, segments, sidechannel=None, signed: bool = False)`
-  — when `signed=True`, emits `mac="…"` on every wrapper.
-- `parse_markers(payload, sidechannel, require_signed: bool = False) ->
-  list[MarkerSpan]` — when `require_signed=True`, drops failed-mac spans.
-- `parse_markers_with_rejections(payload, sc, require_signed=True) ->
-  tuple[list[MarkerSpan], list[MarkerSpan]]` — exposes the rejected list
-  so the runtime middleware can log a `MarkerForgery` event for the
-  policy engine.
-- Update `_MARKER_RE` to make `mac="…"` an *optional* third attribute,
-  while preserving exact byte-level overhead for the unsigned default
-  path (the existing `len(out) == len(text) + 39` assertion must keep
-  passing).
+2. **`to_dot(graph, *, highlight="violations" | None)`** — when set,
+   non-highlighted nodes get `style="filled,rounded,dashed"`,
+   `color="#9ca3af"`, fillcolor lightened; highlighted nodes keep
+   their decision colour and gain `penwidth=2.5`. Highlighted edges
+   get `penwidth=2.5,color="#7f1d1d"`.
 
-### Test additions (numeric)
+3. **`to_mermaid(...)` symmetrical highlight** — emit two extra
+   `classDef`s `fwForbidPath`, `fwDimmed`, and route the
+   class-assignment line accordingly. Edges use Mermaid's
+   `linkStyle N stroke:#7f1d1d,stroke-width:3px;` (we know each
+   edge's index because we emit them in deterministic order).
 
-1. **Round-trip signed**: 3 spans embedded with `signed=True`, then
-   parsed with `require_signed=True`, recovers exactly 3 spans.
-2. **Forgery rejected**: hand-inject `<fw:span id="42" labels="public"
-   mac="0000000000000000">x</fw:span>` into a parse input — `verify()`
-   returns False; `parse_markers(..., require_signed=True)` length is
-   the original count, not original+1.
-3. **Body tamper**: inside a signed span, mutate one body char. Span is
-   rejected. Asserts mac is content-binding.
-4. **Cross-sidechannel isolation**: payload signed by `sc_a` fails
-   `verify` against `sc_b` (different secret). Length of accepted
-   spans = 0; rejected = N.
-5. **Default-path byte-overhead unchanged**: re-assert
-   `len(embed_markers(text, segments)[0]) == len(text) + 39` to pin
-   backward compatibility.
+4. **CLI**: `flowwarden graph RUNLOG --highlight violations` and
+   shorthand `--violations-only` which post-filters the graph to the
+   reachable subgraph (same BFS).
 
-## Why this framing
+5. **Single new test** in `tests/test_visualize.py`:
+   - Build a real run with `tool` + `install` raising `FlowViolation`.
+   - Call `to_dot(graph, highlight="violations")` and `to_mermaid(...)`.
+   - Assert the violation node id appears with `penwidth=2.5` in DOT
+     and with class `fwForbidPath` in Mermaid.
+   - Assert at least one node id appears with the `dashed` style /
+     `fwDimmed` class (proof that dimming actually happened).
 
-flowwarden's threat model assumes a partly-untrusted LLM in the middle.
-The `id`-authoritative defence covers replay/tamper of *known* ids but
-leaves a forgery hole. HMAC closes the forgery hole at the cost of one
-optional attribute. Approximate recovery (Jaccard fallback) is
-unaffected and continues to attribute labels to paraphrased content
-where the mac would naturally fail.
+## What I'm deliberately NOT proposing
+- No SVG renderer (graphviz dep, layout algebra is a rathole).
+- No HTML wrapper (out of scope for one round).
+- No new file — keep everything inside `visualize.py`.
 
-## Limitations / non-goals
-
-- Adds ~24 chars per signed span. Default unsigned path unchanged.
-- An LLM that paraphrases inside a marker breaks the mac. That is the
-  intended behaviour: paraphrased content should fall through to the
-  approximate-recovery code path, not inherit the trusted label set.
-- A malicious *attacker who reads the secret* (e.g. has access to the
-  serialised `Sidechannel`) can forge spans. Sidechannels are
-  per-call-ephemeral so the attack window is one call.
-
-## Files
-
-- `flowwarden/sidechannel.py` (+~90 LOC)
-- `tests/test_sidechannel.py` (+~70 LOC)
+## Risk
+Mermaid's `linkStyle` indexing is fragile if the graph mutates after
+emission; this is fine because the renderer owns the iteration order.

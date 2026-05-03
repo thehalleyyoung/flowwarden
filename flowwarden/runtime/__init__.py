@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
 from ..labels import Label, LabelSet
-from ..policy import Policy, Decision, Rule, parse_policy
+from ..policy import Policy, Decision, Rule, TemporalRule, parse_policy
 from ..provenance.graph import ProvenanceGraph, ProvenanceNode, ProvenanceEdge
 from ..runlog import RunLog
 from ..sidechannel import (
@@ -116,6 +116,7 @@ class AgentRun:
     decisions: list[dict[str, Any]] = field(default_factory=list)
     last_tool_labels: dict[str, LabelSet] = field(default_factory=dict)
     redactions: list[dict[str, Any]] = field(default_factory=list)
+    event_log: list[dict[str, Any]] = field(default_factory=list)
     _last_tool_node_id: str | None = None
     _node_counter: int = 0
     _step_counter: int = 0
@@ -143,10 +144,84 @@ class AgentRun:
         self._node_counter += 1
         return f"{prefix}{self._node_counter}"
 
+    # --- temporal-rule support -------------------------------------------
+
+    def declare_event(self, name: str, **metadata: Any) -> None:
+        """Record a custom agent event (e.g. ``authority_check``).
+
+        Custom events are matched by bare-IDENT event predicates in
+        temporal policy rules of the form
+        ``require <name> before tool(write_*)``. They are written to
+        both the in-memory ``event_log`` and the JSONL run-log so an
+        auditor can replay the ordering offline.
+        """
+        entry = {"kind": "event", "name": name, "metadata": dict(metadata)}
+        self.event_log.append(entry)
+        self.runlog.append(
+            event="agent_event",
+            step=self._next_step(),
+            name=name,
+            metadata=metadata or {},
+        )
+
+    def _record_event(self, kind: str, name: str) -> None:
+        self.event_log.append({"kind": kind, "name": name})
+
+    def _check_temporal(self, kind: str, name: str) -> None:
+        """Evaluate every applicable temporal rule; raise on REQUIRE_FAIL.
+
+        Called BEFORE the actual tool/llm invocation runs, so a
+        ``require authority_check before tool(write_*)`` rule blocks
+        the side-effect rather than just logging it.
+        """
+        verdicts = self.policy.evaluate_temporal(
+            kind=kind, name=name, event_log=self.event_log
+        )
+        for rule, decision in verdicts:
+            if decision == Decision.REQUIRE_OK:
+                self.decisions.append({"rule": str(rule), "fired": True, "decision": "REQUIRE_OK"})
+                self.runlog.append(
+                    event="decision",
+                    step=self._next_step(),
+                    rule=str(rule),
+                    rule_line=rule.line,
+                    fired=True,
+                    decision="REQUIRE_OK",
+                )
+                continue
+            # REQUIRE_FAIL: block the call.
+            self.decisions.append({"rule": str(rule), "fired": True, "decision": "REQUIRE_FAIL"})
+            step = self._next_step()
+            self.runlog.append(
+                event="decision",
+                step=step,
+                rule=str(rule),
+                rule_line=rule.line,
+                fired=True,
+                decision="REQUIRE_FAIL",
+            )
+            self.runlog.append(
+                event="violation",
+                step=self._next_step(),
+                rule_line=rule.line,
+                sink=name,
+                kind="temporal",
+                required_event=str(rule.required_event),
+                when_preceded=str(rule.when_preceded) if rule.when_preceded else None,
+            )
+            raise FlowViolation(
+                rule, source="<temporal>", sink=name,
+                labels=LabelSet(), via=[self._last_tool_node_id or ""],
+            )
+
     # --- tool calls -------------------------------------------------------
 
     def invoke_tool(self, spec: ToolSpec, args: tuple, kwargs: dict) -> Any:
         node_id = self._new_id("t")
+
+        # Temporal-rule check fires before any data-flow evaluation so
+        # a missing authority_check blocks the side-effect.
+        self._check_temporal(kind="tool", name=spec.name)
 
         # Compute the labels arriving at this sink, by inspecting kwargs that
         # match arg names whose values are previously labelled tool outputs.
@@ -273,6 +348,9 @@ class AgentRun:
                     )
 
         result = spec.fn(*call_args, **call_kwargs)
+        # Append this tool invocation to the event log so subsequent
+        # temporal rules can reference it via ``tool(name)`` predicates.
+        self._record_event("tool", spec.name)
         # Result-side labels: when redaction stripped every tainted span on
         # the way in, the call cannot be considered to carry those labels
         # forward. Tools whose ``returns=`` declares fresh labels still get
@@ -347,6 +425,9 @@ class AgentRun:
         previously returned by ``invoke_tool``.
         """
         node_id = self._new_id("l")
+        # Temporal-rule check on the LLM sink (e.g. require pii_review
+        # before llm_call(*) when tool(crm_*) preceded).
+        self._check_temporal(kind="llm_call", name=model)
         if labelled_inputs is None:
             labelled_inputs = [(text, labels) for text, labels in self.last_tool_labels.items() if text in prompt]
         labelled_inputs = list(labelled_inputs)
@@ -430,6 +511,7 @@ class AgentRun:
 
         rewriter = rewrite or (lambda x: x)
         raw_response = rewriter(marked)
+        self._record_event("llm_call", model)
 
         spans_in = parse_markers(marked, self.sidechannel)
         spans_out = parse_markers(raw_response, self.sidechannel)

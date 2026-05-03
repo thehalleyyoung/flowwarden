@@ -1,71 +1,55 @@
 [
   {
-    "rule_number": "meta",
-    "rule_title": "Brief precondition: CONSTITUTION.md must exist",
-    "severity": "advisory",
-    "message": "The brief mandates `Read CONSTITUTION.md (must exist)` but no CONSTITUTION.md is present anywhere in the repo (`ls CONSTITUTION.md` -> No such file or directory; `find . -maxdepth 4 -iname 'CONSTITUTION*'` returns nothing). This was already flagged in the previous critic round and has not been addressed. Critique below was conducted against the KITCHENSINK PRINCIPLE rules embedded in the brief plus the in-context runbooks. Either drop a CONSTITUTION.md (or symlink the kitchensink-wide one) into the repo, or stop asserting it must exist here.",
-    "evidence": [
-      "ls CONSTITUTION.md -> 'No such file or directory'",
-      "find . -maxdepth 4 -iname 'CONSTITUTION*' -> empty",
-      "Repo root: GROUNDING.md, README.md, pyproject.toml, _* dirs only"
-    ]
-  },
-  {
-    "rule_number": "2",
-    "rule_title": "Deliver ONE coherent thematic improvement per round",
+    "rule_number": 0,
+    "rule_title": "CONSTITUTION.md must exist and be read",
     "severity": "warning",
-    "message": "Commit 2d38e11 ('kitchensink r0024 improve') bundles four substantial, independently-shippable feature areas into a single round, totaling ~3,800 LoC across 44 files: (a) NEW third-party tool adapters under flowwarden/adapters/ for OpenAI / LangChain / MCP (4 new modules, ~556 LoC); (b) NEW LLM-marker-preservation replay harness flowwarden/replay.py + benchmarks/llm-marker-preservation/ corpus (~600 LoC + corpus); (c) NEW provenance-graph visualizer flowwarden/visualize.py exposing to_dot()/to_mermaid() (~272 LoC); (d) major rewrite of flowwarden/sidechannel.py adding HMAC tamper-evidence, stealth zero-width-char marker dialect, and char-n-gram recovery fallback (sidechannel.py grew from ~150 LoC to 691 LoC). Three of the four (adapters / visualize / replay) have no logical dependency on one another and could each have been their own coherent round. The single commit message 'kitchensink r0024 improve' offers no thematic anchor. Rule 2 explicitly says 'a single coherent expansion may span many files and thousands of lines; bundling unrelated fixes is what's forbidden, not bigness' — this commit looks like the forbidden bundling case. Recommend: split future rounds so each lands one coherent thematic axis (e.g. 'r0024 third-party adapters', 'r0025 sidechannel hardening', 'r0026 provenance visualization').",
+    "message": "The brief mandates `Read CONSTITUTION.md (must exist).` but no CONSTITUTION.md is present at the repo root or anywhere reachable under /Users/halleyyoung/projects/kitchensink/repos/flowwarden. Critique therefore had to fall back to the KITCHENSINK PRINCIPLE rules embedded in the prompt. A canonical CONSTITUTION.md should be committed (or symlinked from the kitchensink root) so future critic moves cite a stable artifact.",
     "evidence": [
-      "git diff HEAD~1 HEAD --stat: 44 files, 3848 insertions(+), 537 deletions(-)",
-      "Four NEW modules with no shared imports: flowwarden/adapters/{openai,langchain,mcp}.py + flowwarden/replay.py + flowwarden/visualize.py",
-      "flowwarden/sidechannel.py rewrite: header docstring rewritten to advertise four new capabilities ('tamper-evident via HMAC', 'structurally robust', 'UX-clean stealth dialect', 'statistically better at recovery')",
-      "Commit subject is generic 'kitchensink r0024 improve' with empty body — no single theme stated"
+      "$ ls CONSTITUTION.md -> No such file or directory",
+      "find . -maxdepth 3 -iname 'CONSTITUTION*' returned nothing"
     ]
   },
   {
-    "rule_number": "hygiene",
-    "rule_title": "Build artifacts must not be tracked once .gitignore covers them",
+    "rule_number": 1,
+    "rule_title": "Repo hygiene — committed build artifacts contradict .gitignore",
     "severity": "warning",
-    "message": "REPEAT FINDING. The previous critic round flagged that .pyc files keep getting re-staged in every commit because they were added to the index before .gitignore listed __pycache__/. This commit re-touches 6 more __pycache__/*.pyc binaries (flowwarden/__pycache__/{__init__,cli,sidechannel}.cpython-{311,314}.pyc and tests/__pycache__/test_sidechannel.cpython-{311,314}-pytest-*.pyc) — exactly the situation the prior critic round predicted. The fix (`git rm -r --cached '**/__pycache__'` then commit) is one command and was prescribed last round; it has not been performed. Until it is, every diff will continue to carry binary churn that obscures real review.",
+    "message": "The HEAD~1..HEAD diff re-touches eight .pyc files under flowwarden/__pycache__ and tests/__pycache__ even though .gitignore already lists `__pycache__/` and `*.py[cod]`. The earlier hygiene fix added the ignore rule but never ran `git rm --cached -r **/__pycache__`, so every round still ships compiled bytecode in the commit (and contaminates diffs reviewers must read). Run `git rm -r --cached **/__pycache__ && git commit -m 'hygiene: untrack pycache'` next round.",
     "evidence": [
-      "git diff HEAD~1 HEAD --stat shows 6 entries like 'flowwarden/__pycache__/sidechannel.cpython-311.pyc | Bin 9935 -> 31005 bytes'",
-      ".gitignore (added in r0025 per dossier) already lists `__pycache__/` and `*.py[cod]`",
-      "Prior _critic round explicitly raised this as a warning with the same fix; commit 2d38e11 did not run it"
+      "git diff HEAD~1 HEAD --stat shows: flowwarden/__pycache__/cli.cpython-311.pyc | Bin 48787 -> 48787 bytes (and 7 more)",
+      "git ls-files | grep __pycache__ -> flowwarden/__pycache__/__init__.cpython-311.pyc (still tracked)",
+      ".gitignore line 2: `__pycache__/`"
     ]
   },
   {
-    "rule_number": "3a",
-    "rule_title": "End-to-end fixture testing is mandatory — real fixture, not mocks (and not synthetic data masquerading as real)",
-    "severity": "warning",
-    "message": "The new benchmarks/llm-marker-preservation/ corpus is misleadingly framed. Lines 19 ('this corpus replaces those synthetic perturbations with **recorded model outputs, captured against the three model classes** in the spec') and 48 ('`response` — the actual response **captured from the model**') of the README assert real-LLM provenance. The methodology section at line 55 then quietly admits the opposite: 'Records were **synthesised** to match published empirical observations of each model class'. So the corpus is still synthetic — it is hand-authored data shaped by a human to look the way the author thinks GPT-4/Claude-3/Llama-70B would respond. This is precisely what the runbook 'End-goal-realistic testing pattern v3' forbids: synthetic toy inputs labelled as real artifacts. The replay harness flowwarden/replay.py + tests/test_replay_corpus.py (229 lines) then computes preservation/recovery metrics on this synthetic corpus and reports them as the answer to GROUNDING row 11's UNGROUNDED claim about real-LLM marker preservation. That re-grounds an UNGROUNDED claim with another non-real artifact, which leaves the underlying README target ('≥99.5% over 1k operations on GPT-4-class / Claude-3-class / Llama-70B-class LLMs') still effectively ungrounded — just less visibly so. Fix: (i) reword the corpus README to match the methodology ('synthetic perturbations modelled on published failure modes' — drop 'captured', 'recorded', 'actual response'); (ii) add a separate fixture path `benchmarks/llm-marker-preservation/recorded/*.jsonl` that is empty until somebody actually pays an LLM API for real captures, and have bench-llm-replay refuse to ground the README claim until that path is non-empty.",
-    "evidence": [
-      "benchmarks/llm-marker-preservation/README.md:19 'recorded model outputs, captured against the three model classes'",
-      "benchmarks/llm-marker-preservation/README.md:48 '`response` — the actual response captured from the model'",
-      "benchmarks/llm-marker-preservation/README.md:55 'Records were synthesised to match published empirical observations'",
-      "benchmarks/llm-marker-preservation/corpus.jsonl: 31 records, all hand-authored — 'response' fields are obviously templated (e.g. every GPT-4 paraphrase reuses the same 'my SSN is 123-45-6789' surface form)",
-      "GROUNDING.md row 11 (unchanged) still says: 'no real-LLM benchmark harness implemented'"
-    ]
-  },
-  {
-    "rule_number": "3",
-    "rule_title": "Tests come with features",
+    "rule_number": 3,
+    "rule_title": "Tests come with features — but some new assertions are tautological/structural rather than behavioural",
     "severity": "advisory",
-    "message": "Compliant. Each of the four new feature areas ships its own dedicated test file: tests/test_adapters_e2e.py (354 LoC, exercises wrap_openai_tool/wrap_langchain_tool/wrap_mcp_server), tests/test_replay_corpus.py (229 LoC, runs evaluate_replay_corpus over the bundled JSONL), tests/test_visualize.py (275 LoC, asserts to_dot/to_mermaid output structure), and tests/test_sidechannel.py grew by 246 LoC to cover HMAC, stealth dialect, and ngram recovery. No new pytest.xfail / pytest.skip / MagicMock was added in test_e2e files (`grep -nE 'xfail|MagicMock|Mock\\(' tests/test_adapters_e2e.py tests/test_replay_corpus.py tests/test_visualize.py` returned no matches). Logged as advisory acknowledgement of compliance — not a violation.",
+    "message": "tests/test_policy.py::test_parse_policy_rule_kind_distribution_is_exact pins the exact multiset of rule kinds in a fixture SOURCE string: `assert sorted(kinds) == sorted(['forbid','allow','forbid','require','require'])`. This catches edits to SOURCE itself rather than to the parser, and the follow-up `abs(kinds.count('forbid')/len(kinds) - 0.4) < 1e-9` re-asserts the same fact in float form. Likewise tests/test_labels.py::test_label_set_associativity_and_disjoint_ratio asserts `empty_meets / 3 == 1.0`, which is just a roundabout way of writing `empty_meets == 3`. Prefer assertions that would fail if the parser/lattice semantics drifted, not if a fixture string was edited.",
     "evidence": [
-      "tests/test_adapters_e2e.py exists (NEW, 354 LoC)",
-      "tests/test_replay_corpus.py exists (NEW, 229 LoC)",
-      "tests/test_visualize.py exists (NEW, 275 LoC)",
-      "tests/test_sidechannel.py: +246 LoC for new sidechannel surface"
+      "tests/test_policy.py:+170 `assert sorted(kinds) == sorted([\"forbid\", \"allow\", \"forbid\", \"require\", \"require\"])`",
+      "tests/test_policy.py:+172 `assert abs(kinds.count(\"forbid\") / len(kinds) - 0.4) < 1e-9`",
+      "tests/test_labels.py:+150 `assert empty_meets / 3 == 1.0`"
     ]
   },
   {
-    "rule_number": "5",
-    "rule_title": "kitchensink/dsl.py, runner.py, state.py are sacred",
+    "rule_number": 3.1,
+    "rule_title": "Mutation-resilience — DOT/Mermaid bound checks could pass on a regression",
     "severity": "advisory",
-    "message": "Not violated. None of those paths exist in this portfolio repo (the repo carries `flowwarden/` instead of `kitchensink/`); `git diff HEAD~1 HEAD --name-only | grep -E '(dsl|runner|state)\\.py'` returns nothing.",
+    "message": "tests/test_visualize.py::test_real_runlog_graph_node_and_edge_counts uses lower bounds (`>= 3 nodes`, `>= 2 edges`, `>= 1 forbid_node`) and a very wide DOT-size envelope (`200 <= len(out) <= 200_000`). A mutation that, say, doubled every edge or duplicated nodes would slip through these bounds. Tighten to exact equality given the deterministic _drive_real_pipeline fixture (the pipeline is fixed: lookup_customer → llm_call → send_email = exactly 3 nodes, 2 edges).",
     "evidence": [
-      "git diff HEAD~1 HEAD --name-only | grep -E '(dsl|runner|state)\\.py' -> empty",
-      "No kitchensink/ directory in repo root"
+      "tests/test_visualize.py:+283 `assert len(graph.nodes) >= 3`",
+      "tests/test_visualize.py:+284 `assert len(graph.edges) >= 2`",
+      "tests/test_visualize.py:+289 `assert len(forbid_nodes) >= 1`",
+      "tests/test_visualize.py:+292 `assert len(out) >= 200` / `<= 200_000`"
+    ]
+  },
+  {
+    "rule_number": 2,
+    "rule_title": "One coherent thematic improvement per round",
+    "severity": "advisory",
+    "message": "The new tests cover four orthogonal subsystems in a single test_forge commit: adapter ecosystem (test_adapters_e2e.py), label lattice algebra (test_labels.py), policy combinator semantics (test_policy.py), and visualisation rendering (test_visualize.py). That is defensible for a TEST-FORGE round (the theme is `numeric-threshold tightening across the suite`), but the dossier note for E000034..E000047 should explicitly name that umbrella theme so it isn't read as bundled unrelated fixes.",
+    "evidence": [
+      "git diff HEAD~1 HEAD --stat: tests/test_adapters_e2e.py +18 / test_labels.py +34 / test_policy.py +23 / test_visualize.py +33"
     ]
   }
 ]

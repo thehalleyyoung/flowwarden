@@ -306,3 +306,201 @@ def test_mermaid_classdef_palette_size_bounded(tmp_path: Path):
     # Each classDef line must mention a fill colour (`fill:#...`).
     fill_lines = [l for l in classdef_lines if "fill:#" in l]
     assert len(fill_lines) == len(classdef_lines)
+
+
+# ---------------------------------------------------------------------------
+# Layer 3 (MoA) additions: violation-path highlighting, slicing, Cytoscape,
+# self-contained HTML, and CLI plumbing for the new flags/formats.
+# ---------------------------------------------------------------------------
+
+
+import json as _json
+from flowwarden import (
+    to_cytoscape,
+    to_html,
+    compute_violation_paths,
+    slice_graph,
+)
+
+
+def test_compute_violation_paths_reverse_reachability():
+    g = ProvenanceGraph(run_id="r")
+    for nid, dec in [("a", None), ("b", None), ("c", "FORBID"), ("d", None)]:
+        g.add_node(ProvenanceNode(id=nid, kind="tool_call", name=nid, policy_decision=dec))
+    g.add_edge(ProvenanceEdge(src="a", dst="b"))
+    g.add_edge(ProvenanceEdge(src="b", dst="c"))
+    # 'd' is unrelated to any FORBID node
+    paths = compute_violation_paths(g)
+    assert paths["nodes"] == {"a", "b", "c"}
+    assert ("a", "b") in paths["edges"]
+    assert ("b", "c") in paths["edges"]
+    assert "d" not in paths["nodes"]
+
+
+def test_compute_violation_paths_empty_when_no_violations():
+    g = _toy_graph()
+    # Strip the FORBID decision.
+    for n in g.nodes:
+        if n.policy_decision == "FORBID":
+            n.policy_decision = "ALLOW"
+    paths = compute_violation_paths(g)
+    assert paths["nodes"] == set()
+    assert paths["edges"] == set()
+
+
+def test_slice_graph_neighbourhood():
+    g = ProvenanceGraph(run_id="r")
+    for nid in "abcde":
+        g.add_node(ProvenanceNode(id=nid, kind="tool_call", name=nid))
+    for s, t in [("a", "b"), ("b", "c"), ("c", "d"), ("d", "e")]:
+        g.add_edge(ProvenanceEdge(src=s, dst=t))
+    s1 = slice_graph(g, node_ids=["c"], hops=1)
+    assert {n.id for n in s1.nodes} == {"b", "c", "d"}
+    assert s1.run_id == "r"
+    s2 = slice_graph(g, node_ids=["c"], hops=2)
+    assert {n.id for n in s2.nodes} == {"a", "b", "c", "d", "e"}
+    # Edges must respect the kept node set.
+    assert all(e.src in {n.id for n in s2.nodes} and e.dst in {n.id for n in s2.nodes}
+               for e in s2.edges)
+
+
+def test_violation_path_highlighting_in_dot():
+    g = _toy_graph()
+    out = to_dot(g, highlight="violations")
+    # FORBID node id must carry the highlighted attributes.
+    assert "penwidth=2.5" in out
+    assert "#7f1d1d" in out
+    # The unrelated colours of a fully-dimmed node — but in this toy graph
+    # every node IS on the violation path, so there should be no dashed
+    # nodes. Build a second graph that includes an unrelated node.
+    g2 = _toy_graph()
+    g2.add_node(ProvenanceNode(id="x", kind="tool_call", name="unrelated",
+                               policy_decision="ALLOW"))
+    out2 = to_dot(g2, highlight="violations")
+    assert "dashed" in out2
+    # Default render (no highlight) is byte-identical to today's output.
+    out_plain = to_dot(g)
+    assert "penwidth=2.5" not in out_plain
+
+
+def test_violation_path_highlighting_in_mermaid():
+    g = _toy_graph()
+    g.add_node(ProvenanceNode(id="x", kind="tool_call", name="unrelated",
+                              policy_decision="ALLOW"))
+    out = to_mermaid(g, highlight="violations")
+    assert "classDef fwForbidPath" in out
+    assert "classDef fwDimmed" in out
+    assert "fwForbidPath" in out  # used in a class assignment
+    assert "fwDimmed" in out
+    # linkStyle entries reflect per-edge highlighting.
+    assert "linkStyle" in out
+    # No-highlight call remains byte-stable (no fwForbidPath classDef).
+    out_plain = to_mermaid(g)
+    assert "fwForbidPath" not in out_plain
+
+
+def test_to_dot_highlight_invalid_value():
+    with pytest.raises(ValueError):
+        to_dot(_toy_graph(), highlight="bogus")
+
+
+def test_to_cytoscape_round_trip():
+    g = _toy_graph()
+    cy = to_cytoscape(g)
+    # JSON round-trip is lossless.
+    assert _json.loads(_json.dumps(cy)) == cy
+    assert cy["meta"]["node_count"] == len(g.nodes)
+    assert cy["meta"]["edge_count"] == len(g.edges)
+    assert cy["meta"]["run_id"] == g.run_id
+    # Every node is present and edges have synthetic ids e0..eN.
+    node_ids = [n["data"]["id"] for n in cy["elements"]["nodes"]]
+    assert set(node_ids) == {n.id for n in g.nodes}
+    edge_ids = [e["data"]["id"] for e in cy["elements"]["edges"]]
+    assert edge_ids == [f"e{i}" for i in range(len(g.edges))]
+    # Decisions count includes the FORBID node.
+    assert cy["meta"]["decisions"].get("FORBID") == 1
+
+
+def test_to_html_self_contained():
+    g = _toy_graph()
+    out = to_html(g, title="my run")
+    assert out.startswith("<!doctype html>")
+    assert "<title>my run</title>" in out
+    assert "mermaid.initialize" in out
+    # Every node id appears at least once in the HTML body.
+    for n in g.nodes:
+        assert n.id in out
+    assert 'id="fw-nodes"' in out
+    assert 'id="fw-decisions"' in out
+    # Decision counts table includes FORBID.
+    assert ">FORBID<" in out
+
+
+def test_to_html_cytoscape_embed():
+    g = _toy_graph()
+    out = to_html(g, embed="cytoscape")
+    assert "fw-graph" in out
+    assert "cytoscape(" in out
+    # Round-trip the inlined JSON to make sure it survived html-escape.
+    import re, html as _h
+    m = re.search(
+        r'<script type="application/json" id="fw-graph">(.*?)</script>',
+        out, flags=re.S,
+    )
+    assert m is not None
+    payload = _json.loads(_h.unescape(m.group(1)))
+    assert payload["meta"]["node_count"] == len(g.nodes)
+
+
+def test_to_html_invalid_embed():
+    with pytest.raises(ValueError):
+        to_html(_toy_graph(), embed="svg")
+
+
+def test_cli_graph_html_format(tmp_path: Path):
+    runlog = _drive_real_pipeline(tmp_path)
+    out = tmp_path / "report.html"
+    rc = main(["graph", str(runlog), "--format", "html", "--output", str(out)])
+    assert rc == 0
+    text = out.read_text(encoding="utf-8")
+    assert text.startswith("<!doctype html>")
+    assert "mermaid.initialize" in text
+
+
+def test_cli_graph_cytoscape_format(tmp_path: Path):
+    runlog = _drive_real_pipeline(tmp_path)
+    out = tmp_path / "graph.json"
+    rc = main(["graph", str(runlog), "--format", "cytoscape", "--output", str(out)])
+    assert rc == 0
+    payload = _json.loads(out.read_text(encoding="utf-8"))
+    assert "elements" in payload and "meta" in payload
+    assert payload["meta"]["node_count"] >= 1
+
+
+def test_cli_graph_highlight_flag(tmp_path: Path):
+    runlog = _drive_real_pipeline(tmp_path)
+    out = tmp_path / "g.dot"
+    rc = main([
+        "graph", str(runlog), "--format", "dot",
+        "--highlight", "violations", "--output", str(out),
+    ])
+    assert rc == 0
+    text = out.read_text(encoding="utf-8")
+    assert "penwidth=2.5" in text
+
+
+def test_cli_graph_focus_and_hops(tmp_path: Path):
+    runlog = _drive_real_pipeline(tmp_path)
+    graph = RunLog.read(runlog).to_graph()
+    # Pick the first node id as focus; hops=0 should isolate it.
+    focus_id = graph.nodes[0].id
+    out = tmp_path / "focus.dot"
+    rc = main([
+        "graph", str(runlog), "--format", "dot",
+        "--focus", focus_id, "--hops", "0",
+        "--output", str(out),
+    ])
+    assert rc == 0
+    text = out.read_text(encoding="utf-8")
+    # The focused node id appears; nodes far from focus should not.
+    assert focus_id in text

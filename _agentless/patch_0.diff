@@ -1,12 +1,30 @@
---- a/.gitignore
-+++ b/.gitignore
-@@ -0,0 +1,9 @@
-+# Python build artifacts (added by agentless r0025 to close critic 'hygiene' finding).
-+__pycache__/
-+*.py[cod]
-+*$py.class
-+*.so
-+
-+# Test / coverage caches.
-+.pytest_cache/
-+.coverage
+--- a/flowwarden/policy.py
++++ b/flowwarden/policy.py
+@@ -662,13 +662,23 @@
+ def combine_decisions(decisions: list[tuple[Rule, Decision]]) -> Decision:
+     """Collapse a list of (rule, decision) pairs into one verdict.
+ 
+-    Precedence: FORBID > REDACT > ALLOW. With no matches the default
+-    is ALLOW, matching the runtime's existing permit-by-default.
++    Precedence (high to low): FORBID = REQUIRE_FAIL > REDACT > ALLOW =
++    REQUIRE_OK. With no matches the default is ALLOW, matching the
++    runtime's existing permit-by-default. Any unknown Decision value
++    is treated as FORBID (fail-closed) so a future enum addition can't
++    silently downgrade to ALLOW.
+     """
+-    order = {Decision.FORBID: 3, Decision.REDACT: 2, Decision.ALLOW: 1}
++    order = {
++        Decision.FORBID: 3,
++        Decision.REQUIRE_FAIL: 3,
++        Decision.REDACT: 2,
++        Decision.ALLOW: 1,
++        Decision.REQUIRE_OK: 1,
++    }
+     if not decisions:
+         return Decision.ALLOW
+-    return max((d for _, d in decisions), key=lambda d: order.get(d, 0))
++    # Fail-closed: unknown decisions default to FORBID-tier priority.
++    return max((d for _, d in decisions), key=lambda d: order.get(d, 3))
+ 
+ 
+ # ---------------------------------------------------------------------------

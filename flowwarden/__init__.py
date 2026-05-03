@@ -12,7 +12,7 @@ from .tools import tool, ToolSpec, get_tool_registry
 from .runtime import AgentRun, install, FlowViolation, redact_value
 from .sidechannel import Sidechannel, MarkerSpan, embed_markers, parse_markers
 from .provenance.graph import ProvenanceGraph, ProvenanceNode, ProvenanceEdge
-from .policy import parse_policy, Policy, Rule, Decision
+from .policy import parse_policy, Policy, Rule, Decision, TemporalRule, EventPredicate
 from .provenance.attestation import (
     ProvenanceAttestation,
     sign_attestation,
@@ -40,7 +40,14 @@ from .calibration import (
     recommend_threshold,
     load_corpus as load_calibration_corpus,
 )
-from .visualize import to_dot, to_mermaid
+from .visualize import (
+    to_dot,
+    to_mermaid,
+    to_cytoscape,
+    to_html,
+    compute_violation_paths,
+    slice_graph,
+)
 from .adapters import (
     OpenAIToolBinding,
     wrap_openai_tool,
@@ -52,6 +59,19 @@ from .adapters import (
     MCPToolBinding,
     wrap_mcp_server,
     wrap_mcp_tool,
+)
+from .regression import (
+    RunMetrics,
+    RegressionAlert,
+    RegressionReport,
+    RegressionThresholds,
+    summarize_run,
+    summarize_runlog,
+    summarize_runs,
+    aggregate as aggregate_run_metrics,
+    analyze as analyze_regression,
+    to_markdown as regression_to_markdown,
+    to_json as regression_to_json,
 )
 from .replay import (
     LLMTrace,
@@ -99,6 +119,8 @@ __all__ = [
     "Policy",
     "Rule",
     "Decision",
+    "TemporalRule",
+    "EventPredicate",
     "ProvenanceAttestation",
     "sign_attestation",
     "verify_attestation",
@@ -131,8 +153,23 @@ __all__ = [
     "load_replay_corpus",
     "evaluate_replay_corpus",
     "DEFAULT_REPLAY_CORPUS",
+    "RunMetrics",
+    "RegressionAlert",
+    "RegressionReport",
+    "RegressionThresholds",
+    "summarize_run",
+    "summarize_runlog",
+    "summarize_runs",
+    "aggregate_run_metrics",
+    "analyze_regression",
+    "regression_to_markdown",
+    "regression_to_json",
     "to_dot",
     "to_mermaid",
+    "to_cytoscape",
+    "to_html",
+    "compute_violation_paths",
+    "slice_graph",
     "OpenAIToolBinding",
     "wrap_openai_tool",
     "wrap_openai_tools",
