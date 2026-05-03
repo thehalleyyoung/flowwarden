@@ -1,30 +1,15 @@
---- a/flowwarden/policy.py
-+++ b/flowwarden/policy.py
-@@ -662,13 +662,23 @@
- def combine_decisions(decisions: list[tuple[Rule, Decision]]) -> Decision:
-     """Collapse a list of (rule, decision) pairs into one verdict.
- 
--    Precedence: FORBID > REDACT > ALLOW. With no matches the default
--    is ALLOW, matching the runtime's existing permit-by-default.
-+    Precedence (high to low): FORBID = REQUIRE_FAIL > REDACT > ALLOW =
-+    REQUIRE_OK. With no matches the default is ALLOW, matching the
-+    runtime's existing permit-by-default. Any unknown Decision value
-+    is treated as FORBID (fail-closed) so a future enum addition can't
-+    silently downgrade to ALLOW.
-     """
--    order = {Decision.FORBID: 3, Decision.REDACT: 2, Decision.ALLOW: 1}
-+    order = {
-+        Decision.FORBID: 3,
-+        Decision.REQUIRE_FAIL: 3,
-+        Decision.REDACT: 2,
-+        Decision.ALLOW: 1,
-+        Decision.REQUIRE_OK: 1,
-+    }
-     if not decisions:
-         return Decision.ALLOW
--    return max((d for _, d in decisions), key=lambda d: order.get(d, 0))
-+    # Fail-closed: unknown decisions default to FORBID-tier priority.
-+    return max((d for _, d in decisions), key=lambda d: order.get(d, 3))
- 
- 
- # ---------------------------------------------------------------------------
+diff --git a/flowwarden/regression.py b/flowwarden/regression.py
+index 56ce756..53f5a3d 100644
+--- a/flowwarden/regression.py
++++ b/flowwarden/regression.py
+@@ -98,7 +98,9 @@ def summarize_run(log: RunLog) -> RunMetrics:
+         kind = ev.get("event")
+         if kind == "tool_call":
+             n_tool += 1
+-            tools.add(ev.get("name", ""))
++            _tname = ev.get("name") or ""
++            if _tname:
++                tools.add(_tname)
+             for ln in ev.get("labels_in") or []:
+                 labels.add(ln)
+             for ln in ev.get("labels_out") or []:

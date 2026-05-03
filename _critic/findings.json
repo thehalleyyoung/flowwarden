@@ -1,35 +1,16 @@
 [
   {
-    "rule_number": 2,
-    "rule_title": "One coherent thematic improvement per round",
-    "severity": "warning",
-    "message": "Commit bec4700 ('kitchensink r0024 improve') bundles at least four independent thematic deliverables: (a) m6 Ed25519 signing chain (flowwarden/provenance/ed25519.py + signing.py + tests/test_ed25519_signature_chain.py), (b) m8 cross-run regression dashboard (flowwarden/regression.py + tests/test_regression.py), (c) DSL temporal rules ('require X before sink when Y preceded' in flowwarden/policy.py + tests/test_temporal_rules.py), and (d) violation-path slicing in flowwarden/visualize.py + tests/test_visualize.py. While Rule 1 welcomes scope expansion and a single coherent feature may span many files, these four are separate README milestones with no shared abstraction; the diff is closer to a 'kitchen-sink dump' than one coherent expansion. Recommend splitting into per-feature commits going forward.",
-    "evidence": [
-      "git diff HEAD~1 HEAD --stat shows 45 files / +3857 / -758",
-      "flowwarden/regression.py docstring: 'This is the m8 (\"hosted team tier\") teaser deliverable from the README'",
-      "flowwarden/provenance/signing.py docstring: 'This is the m6-milestone Ed25519 signature layer'",
-      "flowwarden/policy.py adds independent TemporalRule grammar ('before', 'when', 'preceded')",
-      "flowwarden/visualize.py adds compute_violation_paths / slice_graph (orthogonal to the above three)"
-    ]
-  },
-  {
-    "rule_number": 0,
-    "rule_title": "Repo hygiene — no build artifacts in the repo",
-    "severity": "warning",
-    "message": "The commit re-introduces compiled .pyc / __pycache__ files into version control even though .gitignore explicitly excludes them ('# Python build artifacts (added by agentless r0025 to close critic hygiene finding). __pycache__/ *.py[cod]'). These bytecode blobs are already tracked from a prior commit, so .gitignore is ignored for them; they need a one-shot `git rm --cached -r flowwarden/**/__pycache__` to actually evict them. The diff stat shows 10 .pyc files modified, including flowwarden/__pycache__/cli.cpython-{311,314}.pyc and flowwarden/provenance/__pycache__/attestation.cpython-{311,314}.pyc.",
-    "evidence": [
-      ".gitignore line: '# Python build artifacts (added by agentless r0025 to close critic hygiene finding).'",
-      "git diff HEAD~1 HEAD --name-only includes flowwarden/__pycache__/cli.cpython-311.pyc, flowwarden/__pycache__/cli.cpython-314.pyc, flowwarden/provenance/__pycache__/attestation.cpython-311.pyc, etc."
-    ]
-  },
-  {
-    "rule_number": 0,
-    "rule_title": "CONSTITUTION.md must exist (read-first dependency)",
+    "rule_number": 3,
+    "rule_title": "Tests come with features (hygiene: committed __pycache__)",
     "severity": "advisory",
-    "message": "The brief instructs 'READ FIRST: CONSTITUTION.md' and treats its existence as a hard constraint, but no CONSTITUTION.md exists at the repo root or anywhere within /Users/halleyyoung/projects/kitchensink/repos/flowwarden. The critic was forced to fall back to the rules summarized in the round prompt. This pre-existing absence is not caused by commit bec4700, but it should be addressed: either drop a copy of the kitchensink-wide constitution into the repo or change the brief to point at the canonical location.",
+    "message": "The commit ships compiled bytecode under tests/__pycache__/*.pyc. Compiled artifacts should be gitignored, not versioned, since they get rewritten on every interpreter version (note both cpython-311 and cpython-314 variants are tracked, doubling churn).",
     "evidence": [
-      "`ls CONSTITUTION.md` -> 'No such file or directory'",
-      "`find . -maxdepth 3 -iname '*onstitution*'` returns no results"
+      "tests/__pycache__/test_labels.cpython-311-pytest-9.0.3.pyc | Bin 56181 -> 69818 bytes",
+      "tests/__pycache__/test_labels.cpython-314-pytest-8.4.2.pyc | Bin 52499 -> 64976 bytes",
+      "tests/__pycache__/test_policy.cpython-311-pytest-9.0.3.pyc | Bin 52861 -> 71748 bytes",
+      "tests/__pycache__/test_policy.cpython-314-pytest-8.4.2.pyc | Bin 49179 -> 66833 bytes",
+      "tests/__pycache__/test_policy_dsl_v1.cpython-311-pytest-9.0.3.pyc | Bin 68910 -> 74108 bytes",
+      "tests/__pycache__/test_policy_dsl_v1.cpython-314-pytest-8.4.2.pyc | Bin 65610 -> 70618 bytes"
     ]
   }
 ]

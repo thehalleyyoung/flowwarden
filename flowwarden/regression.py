@@ -98,7 +98,9 @@ def summarize_run(log: RunLog) -> RunMetrics:
         kind = ev.get("event")
         if kind == "tool_call":
             n_tool += 1
-            tools.add(ev.get("name", ""))
+            _tname = ev.get("name") or ""
+            if _tname:
+                tools.add(_tname)
             for ln in ev.get("labels_in") or []:
                 labels.add(ln)
             for ln in ev.get("labels_out") or []:
@@ -154,6 +156,8 @@ def summarize_run(log: RunLog) -> RunMetrics:
 
 def summarize_runlog(path: str | Path) -> RunMetrics:
     """Read a JSONL run-log from disk and summarise it."""
+    if path is None:
+        raise ValueError("summarize_runlog: path must not be None")
     return summarize_run(RunLog.read(path))
 
 

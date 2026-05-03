@@ -1,26 +1,13 @@
---- a/flowwarden/policy.py
-+++ b/flowwarden/policy.py
-@@ -662,10 +662,20 @@
- def combine_decisions(decisions: list[tuple[Rule, Decision]]) -> Decision:
-     """Collapse a list of (rule, decision) pairs into one verdict.
+diff --git a/flowwarden/regression.py b/flowwarden/regression.py
+index 56ce756..682e86c 100644
+--- a/flowwarden/regression.py
++++ b/flowwarden/regression.py
+@@ -154,6 +154,8 @@ def summarize_run(log: RunLog) -> RunMetrics:
  
--    Precedence: FORBID > REDACT > ALLOW. With no matches the default
--    is ALLOW, matching the runtime's existing permit-by-default.
-+    Precedence: FORBID > REDACT > ALLOW. REQUIRE_OK / REQUIRE_FAIL are
-+    sourced from ``evaluate_requirement`` and not normally mixed into
-+    the same list, but are mapped here for completeness so an
-+    accidental cross-mixing degrades safely instead of silently
-+    falling through to ALLOW. With no matches the default is ALLOW,
-+    matching the runtime's existing permit-by-default.
-     """
--    order = {Decision.FORBID: 3, Decision.REDACT: 2, Decision.ALLOW: 1}
-+    order = {
-+        Decision.FORBID: 3,
-+        Decision.REQUIRE_FAIL: 3,
-+        Decision.REDACT: 2,
-+        Decision.ALLOW: 1,
-+        Decision.REQUIRE_OK: 1,
-+    }
-     if not decisions:
-         return Decision.ALLOW
-     return max((d for _, d in decisions), key=lambda d: order.get(d, 0))
+ def summarize_runlog(path: str | Path) -> RunMetrics:
+     """Read a JSONL run-log from disk and summarise it."""
++    if path is None:
++        raise ValueError("summarize_runlog: path must not be None")
+     return summarize_run(RunLog.read(path))
+ 
+ 

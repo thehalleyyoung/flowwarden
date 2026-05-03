@@ -528,9 +528,12 @@ def cmd_calibrate_semantic(args: argparse.Namespace) -> int:
     achievable precision.
     """
     from .calibration import (
+        BackendSelection,
         CalibrationPoint,
+        default_backend_registry,
         load_corpus,
         recommend_threshold,
+        select_backend,
         sweep,
     )
     from .embedding import HashedNGramBackend, default_idf_weights
@@ -540,6 +543,33 @@ def cmd_calibrate_semantic(args: argparse.Namespace) -> int:
     except (FileNotFoundError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
+
+    if getattr(args, "select", None):
+        registry = default_backend_registry()
+        names = [n.strip() for n in args.select.split(",") if n.strip()]
+        unknown = [n for n in names if n not in registry]
+        if unknown:
+            print(
+                f"ERROR: unknown backend(s) {unknown}; "
+                f"choose from {sorted(registry)}",
+                file=sys.stderr,
+            )
+            return 2
+        cands = [registry[n] for n in names]
+        try:
+            selection = select_backend(
+                cands, corpus=corpus, target_recall=args.target_recall
+            )
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        text = json.dumps(selection.to_dict())
+        print(text)
+        if args.write_results:
+            out_path = Path(args.write_results)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(text, encoding="utf-8")
+        return 0
 
     if args.backend == "hashed-ngram-idf":
         backend = HashedNGramBackend(idf=default_idf_weights(), name="hashed-ngram-idf")
@@ -971,6 +1001,10 @@ def main(argv: list[str] | None = None) -> int:
     cs.add_argument("--write-results", default=None, help="also write JSON report to this path")
     cs.add_argument("--cases", action="store_true",
                     help="include per-case max-similarity rows in the JSON output")
+    cs.add_argument("--select", default=None,
+                    help="comma-separated registry backend names to auto-select among "
+                         "(e.g. hashed-ngram,hashed-ngram-idf,token-tfidf,ensemble); "
+                         "prints a single-line BackendSelection JSON")
     cs.set_defaults(fn=cmd_calibrate_semantic)
 
     bo = sub.add_parser(

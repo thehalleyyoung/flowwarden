@@ -1,342 +1,256 @@
-# Layer 3 refiner — final, implementation-ready spec
+# Layer-3 refiner — final, executable plan
 
-## Cited inputs
-- **Backbone**: `_moa/layer2_refiner.md` — adopt its full plan
-  verbatim: pure helpers (`compute_violation_paths`, `slice_graph`),
-  in-place `highlight=` kwarg on `to_dot`/`to_mermaid`, two new
-  exporters (`to_cytoscape`, `to_html`), CLI extensions
-  (`--format cytoscape|html`, `--highlight`, `--focus`, `--hops`).
-- **From `_moa/layer1_proposer1.md`**: take its precise highlight
-  rendering details (penwidth=2.5, dashed dimming, classDefs
-  `fwForbidPath` / `fwDimmed`).
-- **From `_moa/layer1_proposer2.md`**: take its frozen Cytoscape
-  shape and the HTML-with-CDN-Mermaid embed pattern, but tighten:
-  default `embed="mermaid"`, escape via `html.escape`, no template
-  engine, and pin Mermaid to `mermaid@10`.
-- **From `_moa/layer1_proposer3.md`**: take only `slice_graph`
-  (skipping clustering to preserve byte-pinned tests, as Layer 2
-  argued).
+I keep L2's structure and resolve the open risks L2 deferred to me.
+Lineage from prior layers cited inline.
 
-This layer adds ~30% depth on top of Layer 2 by nailing every
-ambiguity that would block implementation: edge ID format,
-deterministic ordering, exact attribute strings, escape rules, CLI
-help text, and the precise wording of every new test assertion so a
-TDD pass can be written without further design.
+## File-by-file change set
 
-## Final concrete spec
+### `flowwarden/embedding.py` (additions only, no breaking changes)
 
-### File 1: `flowwarden/visualize.py` (extend, do not rewrite)
-
-Add at top:
+**A. Token-level TF-IDF backend (from P1, refined by L2)**
 
 ```python
-import html as _html
-import json as _json
-from collections import deque
-```
+_SUFFIXES = ("ing", "ed", "es", "s")  # try in order; strip first match
 
-Add public helpers above `to_dot`:
+def _stem(tok: str) -> str:
+    """Crude Porter-lite suffix stripper.
 
-```python
-_VIOLATION_DECISIONS = {"FORBID", "forbid", "REQUIRE_FAIL", "require_fail"}
-
-
-def _build_adjacency(graph: ProvenanceGraph) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-    """Return (out_adj, in_adj). Pure, deterministic."""
-    out_adj: dict[str, list[str]] = {n.id: [] for n in graph.nodes}
-    in_adj: dict[str, list[str]] = {n.id: [] for n in graph.nodes}
-    for e in graph.edges:
-        out_adj.setdefault(e.src, []).append(e.dst)
-        in_adj.setdefault(e.dst, []).append(e.src)
-        # ensure both endpoints are tracked even if not in graph.nodes
-        out_adj.setdefault(e.dst, [])
-        in_adj.setdefault(e.src, [])
-    return out_adj, in_adj
-
-
-def compute_violation_paths(graph: ProvenanceGraph) -> dict[str, set]:
-    """Reverse-BFS from every node whose policy_decision is in
-    {FORBID, REQUIRE_FAIL} (case-insensitive). Returns
-    {"nodes": set[str], "edges": set[tuple[str,str]]}.
+    Only strips if the residual has length >= 3, to keep "is"/"as"
+    intact and avoid degenerate empty stems.
     """
-    _, in_adj = _build_adjacency(graph)
-    seeds = [n.id for n in graph.nodes if (n.policy_decision or "") in _VIOLATION_DECISIONS]
-    nodes: set[str] = set()
-    edges: set[tuple[str, str]] = set()
-    q = deque(seeds)
-    nodes.update(seeds)
-    while q:
-        cur = q.popleft()
-        for prev in in_adj.get(cur, ()):
-            edges.add((prev, cur))
-            if prev not in nodes:
-                nodes.add(prev)
-                q.append(prev)
-    return {"nodes": nodes, "edges": edges}
+    t = tok.lower()
+    for suf in _SUFFIXES:
+        if len(t) - len(suf) >= 3 and t.endswith(suf):
+            return t[: -len(suf)]
+    return t
 
 
-def slice_graph(
-    graph: ProvenanceGraph,
-    *,
-    node_ids: Iterable[str],
-    hops: int = 1,
-) -> ProvenanceGraph:
-    """BFS-expand `node_ids` by `hops` rounds in both directions and
-    return the induced subgraph (run_id preserved)."""
-    out_adj, in_adj = _build_adjacency(graph)
-    keep: set[str] = set(node_ids)
-    frontier = set(keep)
-    for _ in range(max(0, hops)):
-        nxt: set[str] = set()
-        for nid in frontier:
-            nxt.update(out_adj.get(nid, ()))
-            nxt.update(in_adj.get(nid, ()))
-        nxt -= keep
-        keep |= nxt
-        frontier = nxt
-        if not frontier:
-            break
-    sub_nodes = [n for n in graph.nodes if n.id in keep]
-    sub_edges = [e for e in graph.edges if e.src in keep and e.dst in keep]
-    return ProvenanceGraph(run_id=graph.run_id, nodes=sub_nodes, edges=sub_edges)
+def fit_token_idf(documents: Iterable[str]) -> dict[str, float]:
+    """Smoothed log-IDF over stemmed word tokens."""
+    docs = [d for d in documents if d]
+    n = len(docs)
+    if n == 0:
+        return {}
+    df: dict[str, int] = {}
+    for doc in docs:
+        seen = {_stem(m.group(0)) for m in _WORD_RE.finditer(doc)}
+        for s in seen:
+            df[s] = df.get(s, 0) + 1
+    return {s: math.log((n + 1) / (cnt + 1)) + 1.0 for s, cnt in df.items()}
+
+
+@lru_cache(maxsize=1)
+def _default_token_idf() -> tuple[tuple[str, float], ...]:
+    # Same loader shape as _default_idf_weights but over tokens.
+    ...
+
+def default_token_idf() -> dict[str, float]:
+    return dict(_default_token_idf())
+
+
+@dataclass(frozen=True)
+class TokenTfIdfBackend:
+    idf: Mapping[str, float] | None = None
+    name: str = "token-tfidf"
+    dim: int = EMBED_DIM
+    default_threshold: float = 0.50
+
+    def embed(self, text: str) -> tuple[float, ...]:
+        if not text:
+            return tuple([0.0] * EMBED_DIM)
+        counts: dict[str, int] = {}
+        for m in _WORD_RE.finditer(text):
+            s = _stem(m.group(0))
+            counts[s] = counts.get(s, 0) + 1
+        if not counts:
+            return tuple([0.0] * EMBED_DIM)
+        vec = [0.0] * EMBED_DIM
+        for stem, c in counts.items():
+            tf = 1.0 + math.log(c)        # sublinear TF
+            w = (self.idf.get(stem, 1.0) if self.idf is not None else 1.0) * tf
+            idx, sign = _hash_index(stem)
+            vec[idx] += sign * w
+        norm = math.sqrt(sum(v * v for v in vec))
+        if norm == 0.0:
+            return tuple(vec)
+        inv = 1.0 / norm
+        return tuple(v * inv for v in vec)
 ```
 
-Modify `to_dot` signature to add `highlight: str | None = None`. When
-`highlight is None`, body is byte-identical to today. When
-`highlight == "violations"`:
-* compute paths once;
-* if no violation nodes, render as if `highlight is None`;
-* in the per-node loop, append `, penwidth=2.5, color="#7f1d1d"` to
-  highlighted nodes' attribute string and switch dimmed nodes to
-  `style="filled,rounded,dashed", color="#9ca3af",
-  fontcolor="#6b7280", fillcolor="#f3f4f6"` (overriding the decision
-  fill);
-* in the per-edge loop, when an edge is highlighted, set its attrs
-  to merge a `penwidth=2.5,color="#7f1d1d"` pair into the existing
-  `[label=...]` block (or as the only attrs if no label). Dimmed
-  edges get `color="#9ca3af",style=dashed`.
-* Validate `highlight` is one of `{None, "violations"}` else `ValueError`.
-
-Modify `to_mermaid` analogously, with new classDefs:
-```
-classDef fwForbidPath fill:#fecaca,stroke:#7f1d1d,stroke-width:3px,color:#1f2937;
-classDef fwDimmed     fill:#f3f4f6,stroke:#9ca3af,color:#6b7280,stroke-dasharray: 4 2;
-```
-Always emit them when `highlight=="violations"` (even if no nodes
-take them, so the test grep is unconditional once flag is on).
-For each highlighted edge index `i`, append a line
-`linkStyle i stroke:#7f1d1d,stroke-width:3px;`. For each dimmed edge
-index `j`, append `linkStyle j stroke:#9ca3af,stroke-dasharray:4 2;`.
-Edge indices must match `graph.edges` enumeration order, which is the
-exact order edges are emitted by the existing edge loop — keep that
-loop the single source of truth.
-
-Add new exporter:
+**B. Ensemble backend (from P2, refined by L2)**
 
 ```python
-def to_cytoscape(graph: ProvenanceGraph) -> dict:
-    nodes = []
-    decisions: dict[str, int] = {}
-    for n in sorted(graph.nodes, key=lambda x: x.id):
-        decisions[n.policy_decision] = decisions.get(n.policy_decision, 0) + 1 if n.policy_decision else decisions.get(n.policy_decision, 0)
-        if n.policy_decision is None:
-            decisions.pop(None, None)
-        br = n.byte_range
-        nodes.append({"data": {
-            "id": n.id, "label": n.name, "kind": n.kind,
-            "decision": n.policy_decision,
-            "labels_in": sorted(l.name for l in n.labels_in),
-            "labels_out": sorted(l.name for l in n.labels_out),
-            "markers_out": list(n.markers_out),
-            "byte_lo": br[0] if br else None,
-            "byte_hi": br[1] if br else None,
-        }})
-    edges = []
-    for i, e in enumerate(graph.edges):
-        edges.append({"data": {
-            "id": f"e{i}", "source": e.src, "target": e.dst,
-            "labels": sorted(l.name for l in e.labels),
-            "channel": e.channel,
-        }})
-    decisions_clean = {k: v for k, v in decisions.items() if k is not None}
+@dataclass(frozen=True)
+class EnsembleBackend:
+    members: tuple[tuple[EmbeddingBackend, float], ...]
+    name: str = "ensemble"
+    default_threshold: float = 0.40
+
+    def __post_init__(self) -> None:
+        if not self.members:
+            raise ValueError("EnsembleBackend requires >=1 member")
+        for bk, w in self.members:
+            if w <= 0:
+                raise ValueError(f"member weight must be > 0, got {w}")
+
+    @property
+    def dim(self) -> int:
+        return sum(getattr(bk, "dim", EMBED_DIM) for bk, _ in self.members)
+
+    def embed(self, text: str) -> tuple[float, ...]:
+        total_w = sum(w for _, w in self.members)
+        out: list[float] = []
+        for bk, w in self.members:
+            v = bk.embed(text)
+            scale = math.sqrt(w / total_w)   # so cosine = weighted-mean cosine
+            out.extend(x * scale for x in v)
+        return tuple(out)
+```
+
+Note on the `dim` property vs frozen dataclass: I use `@property`,
+not a default field, so `dataclass(frozen=True)` still works
+(properties can coexist with frozen dataclasses).
+
+**C. Update `__all__`** to export `TokenTfIdfBackend`,
+`EnsembleBackend`, `fit_token_idf`, `default_token_idf`, `_stem` is
+private.
+
+### `flowwarden/calibration.py` (additions only)
+
+**D. Backend registry + selector (from P3, refined by L2)**
+
+```python
+def _default_registry() -> dict[str, EmbeddingBackend]:
+    from .embedding import (
+        HashedNGramBackend, TokenTfIdfBackend, EnsembleBackend,
+        default_idf_weights, default_token_idf,
+    )
+    h = HashedNGramBackend()
+    h_idf = HashedNGramBackend(idf=default_idf_weights(), name="hashed-ngram-idf",
+                               default_threshold=IDF_DEFAULT_THRESHOLD)
+    tok = TokenTfIdfBackend(idf=default_token_idf())
     return {
-        "elements": {"nodes": nodes, "edges": edges},
-        "meta": {
-            "run_id": graph.run_id,
-            "node_count": len(graph.nodes),
-            "edge_count": len(graph.edges),
-            "decisions": decisions_clean,
-        },
+        "hashed-ngram": h,
+        "hashed-ngram-idf": h_idf,
+        "token-tfidf": tok,
+        "ensemble": EnsembleBackend(((h, 1.0), (h_idf, 1.0), (tok, 1.0))),
     }
-```
 
-(Cleaner: build `decisions` with a single conditional pass — the
-implementation should just do `if n.policy_decision: decisions[n.policy_decision] = decisions.get(n.policy_decision,0)+1`.
-The above is sketch; final code uses the simple form.)
 
-Add HTML exporter:
+@dataclass(frozen=True)
+class BackendSelection:
+    backend: EmbeddingBackend
+    threshold: float
+    point: CalibrationPoint
+    report: CalibrationReport
+    runners_up: tuple[tuple[str, CalibrationPoint], ...]
 
-```python
-def to_html(graph: ProvenanceGraph, *, title: str | None = None,
-            embed: str = "mermaid") -> str:
-    if embed not in ("mermaid", "cytoscape"):
-        raise ValueError(f"embed must be 'mermaid' or 'cytoscape', got {embed!r}")
-    safe_title = _html.escape(title or f"flowwarden run {graph.run_id or '?'}")
-    rows = []
-    decision_counts: dict[str, int] = {}
-    for n in graph.nodes:
-        if n.policy_decision:
-            decision_counts[n.policy_decision] = decision_counts.get(n.policy_decision, 0) + 1
-        rows.append(
-            "<tr>"
-            f"<td>{_html.escape(n.id)}</td>"
-            f"<td>{_html.escape(n.kind)}</td>"
-            f"<td>{_html.escape(n.name)}</td>"
-            f"<td>{_html.escape(n.policy_decision or '')}</td>"
-            f"<td>{_html.escape(','.join(sorted(l.name for l in n.labels_out)))}</td>"
-            "</tr>"
-        )
-    decision_rows = "".join(
-        f"<tr><td>{_html.escape(k)}</td><td>{v}</td></tr>"
-        for k, v in sorted(decision_counts.items())
+    def to_dict(self) -> dict:
+        return {
+            "backend": getattr(self.backend, "name", self.backend.__class__.__name__),
+            "threshold": round(self.threshold, 6),
+            "precision": round(self.point.precision, 4),
+            "recall": round(self.point.recall, 4),
+            "f1": round(self.point.f1, 4),
+            "tp": self.point.tp, "fp": self.point.fp,
+            "fn": self.point.fn, "tn": self.point.tn,
+            "n_rows": self.report.n_rows,
+            "runners_up": [
+                {"backend": name, "precision": round(p.precision, 4),
+                 "recall": round(p.recall, 4), "f1": round(p.f1, 4),
+                 "threshold": round(p.threshold, 6)}
+                for name, p in self.runners_up
+            ],
+        }
+
+
+def select_backend(
+    candidates: Iterable[EmbeddingBackend],
+    corpus: Iterable[dict] | None = None,
+    target_recall: float = 0.92,
+) -> BackendSelection:
+    rows = list(corpus) if corpus is not None else load_corpus()
+    cand_list = list(candidates)
+    if not cand_list:
+        raise ValueError("at least one candidate backend required")
+    scored: list[tuple[EmbeddingBackend, CalibrationPoint, CalibrationReport]] = []
+    for bk in cand_list:
+        rep = sweep(rows, backend=bk)
+        pt = rep.best_for_recall(target_recall)
+        if pt is None:
+            continue
+        scored.append((bk, pt, rep))
+    if not scored:
+        raise ValueError(f"no candidate meets target_recall={target_recall}")
+    # tie-break: precision desc, f1 desc, fp asc, threshold desc
+    scored.sort(key=lambda t: (-t[1].precision, -t[1].f1, t[1].fp, -t[1].threshold))
+    bk, pt, rep = scored[0]
+    runners = tuple(
+        (getattr(b, "name", b.__class__.__name__), p) for b, p, _ in scored[1:]
     )
-    if embed == "mermaid":
-        body = (
-            f'<div class="mermaid">\n{to_mermaid(graph)}</div>\n'
-            '<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>\n'
-            "<script>mermaid.initialize({startOnLoad:true,securityLevel:'strict'});</script>\n"
-        )
-    else:
-        payload = _html.escape(_json.dumps(to_cytoscape(graph)))
-        body = (
-            f'<script type="application/json" id="fw-graph">{payload}</script>\n'
-            '<div id="fw-cy" style="height:600px;border:1px solid #e5e7eb;"></div>\n'
-            '<script src="https://cdn.jsdelivr.net/npm/cytoscape@3/dist/cytoscape.min.js"></script>\n'
-            '<script>(function(){var d=JSON.parse(document.getElementById("fw-graph").textContent);'
-            'cytoscape({container:document.getElementById("fw-cy"),elements:d.elements});})();</script>\n'
-        )
-    return (
-        "<!doctype html>\n"
-        f'<html lang="en"><head><meta charset="utf-8"><title>{safe_title}</title>\n'
-        "<style>body{font-family:Helvetica,Arial,sans-serif;margin:1.5em;}"
-        "table{border-collapse:collapse;margin:1em 0;}"
-        "th,td{border:1px solid #d1d5db;padding:.3em .6em;font-size:13px;}"
-        "th{background:#f3f4f6;text-align:left;}"
-        "</style></head><body>\n"
-        f"<h1>{safe_title}</h1>\n"
-        f"{body}"
-        "<h2>Nodes</h2>\n<table id=\"fw-nodes\">"
-        "<thead><tr><th>id</th><th>kind</th><th>name</th><th>decision</th><th>labels_out</th></tr></thead>"
-        f"<tbody>{''.join(rows)}</tbody></table>\n"
-        "<h2>Decisions</h2>\n<table id=\"fw-decisions\">"
-        "<thead><tr><th>decision</th><th>count</th></tr></thead>"
-        f"<tbody>{decision_rows}</tbody></table>\n"
-        "</body></html>\n"
-    )
+    return BackendSelection(backend=bk, threshold=pt.threshold, point=pt,
+                            report=rep, runners_up=runners)
 ```
 
-Update `__all__`:
-```python
-__all__ = ["to_dot", "to_mermaid", "to_cytoscape", "to_html",
-           "compute_violation_paths", "slice_graph"]
-```
+### `flowwarden/cli.py` (extend `calibrate-semantic`)
 
-### File 2: `flowwarden/__init__.py`
-Re-export the four new symbols, append to `__all__`.
+**E. `--select` flag**: accepts a comma-separated list of backend
+names from the registry. When given, calls `select_backend` and
+prints `BackendSelection.to_dict()` as a single JSON line. Existing
+`calibrate-semantic` behaviour unchanged when `--select` is omitted.
 
-### File 3: `flowwarden/cli.py::cmd_graph`
+### Tests (consolidated from P1+P2+P3)
 
-Update `--format` choices to `["dot", "mermaid", "cytoscape", "html"]`.
-Add:
-```
-gr.add_argument("--highlight", choices=["violations"], default=None)
-gr.add_argument("--focus", default=None,
-                help="comma-separated node ids; restrict graph to their neighbourhood")
-gr.add_argument("--hops", type=int, default=1)
-```
-In `cmd_graph`:
-* If `args.focus`, parse comma-separated ids and call
-  `slice_graph(graph, node_ids=ids, hops=args.hops)`.
-* Dispatch on `fmt`:
-  * `dot` / `mermaid` → pass `highlight=args.highlight`.
-  * `cytoscape` → `json.dumps(to_cytoscape(graph), indent=2,
-    sort_keys=True)`.
-  * `html` → `to_html(graph, title=title, embed="mermaid")`.
+`tests/test_embedding_extensions.py` (one file, since the additions
+are all one coherent feature):
 
-### File 4: `tests/test_visualize.py` — append, do not edit existing
+1. **stem**: `_stem("rotating") == _stem("rotated") == "rotat"`;
+   `_stem("is") == "is"` (length guard).
+2. **token backend unit norm**: `TokenTfIdfBackend().embed("hello
+   world world")` is a 256-tuple with norm 1.0 ± 1e-6.
+3. **token backend beats char-ngram on a paraphrase row** for at
+   least one of the bundled paraphrase rows (case-002 chosen for
+   strong shared-stem signal): cosine under
+   `TokenTfIdfBackend(idf=default_token_idf())` > cosine under
+   `HashedNGramBackend()`.
+4. **ensemble identity**: `EnsembleBackend(((HashedNGramBackend(),
+   1.0),))` produces vectors whose cosines equal the child's within
+   1e-6.
+5. **ensemble weighted-mean**: with two identical members at equal
+   weight, cosine equals the child's cosine within 1e-6 (same
+   identity, sanity).
+6. **ensemble validates input**: empty members raises ValueError;
+   non-positive weight raises ValueError.
+7. **selector single candidate**: matches `recommend_threshold` for
+   that backend.
+8. **selector picks best precision** across all four registry
+   entries; chosen `point.precision >= max(child precisions)` at the
+   same recall floor.
+9. **selector infeasible** raises ValueError on `target_recall=1.001`.
+10. **selector calibration F1 floor**: best selection's
+    `point.f1 >= 0.85` on the bundled corpus.
+11. **CLI smoke**: `python -m flowwarden calibrate-semantic --select
+    hashed-ngram,token-tfidf` exits 0 and stdout's last non-empty
+    line parses as JSON with keys
+    `{backend, threshold, precision, recall, f1}`.
 
-Add (full assertion text given so impl is unambiguous):
+## Lineage trailers
 
-```python
-def test_compute_violation_paths_reverse_reachability():
-    g = ProvenanceGraph(run_id="r")
-    for nid, dec in [("a", None), ("b", None), ("c", "FORBID"), ("d", None)]:
-        g.nodes.append(ProvenanceNode(id=nid, kind="tool_call", name=nid, policy_decision=dec))
-    g.edges += [
-        ProvenanceEdge(src="a", dst="b"),
-        ProvenanceEdge(src="b", dst="c"),
-        ProvenanceEdge(src="d", dst="d"),  # self-loop, unrelated
-    ]
-    paths = compute_violation_paths(g)
-    assert paths["nodes"] == {"a", "b", "c"}
-    assert ("a", "b") in paths["edges"] and ("b", "c") in paths["edges"]
-    assert "d" not in paths["nodes"]
+* L3.A, L3 token-test items 1–3 → P1 (token backend, `_stem`,
+  `fit_token_idf`).
+* L3.B, L3 ensemble items 4–6 → P2 (ensemble), with the
+  `__post_init__` validation L2 added.
+* L3.D, L3.E, L3 selector items 7–11 → P3 (`BackendSelection`,
+  `select_backend`, CLI flag, tie-break order).
+* Composition + registry entries → L2.
 
+## Apply order (for the implementation step)
 
-def test_slice_graph_neighbourhood():
-    g = ProvenanceGraph(run_id="r")
-    for nid in "abcde":
-        g.nodes.append(ProvenanceNode(id=nid, kind="tool_call", name=nid))
-    for s, t in [("a","b"),("b","c"),("c","d"),("d","e")]:
-        g.edges.append(ProvenanceEdge(src=s, dst=t))
-    s1 = slice_graph(g, node_ids=["c"], hops=1)
-    assert {n.id for n in s1.nodes} == {"b", "c", "d"}
-    s2 = slice_graph(g, node_ids=["c"], hops=2)
-    assert {n.id for n in s2.nodes} == {"a", "b", "c", "d", "e"}
-```
-
-`test_violation_path_highlighting_in_dot` and
-`test_violation_path_highlighting_in_mermaid` use the existing
-`_run_with_violation()` helper (or build one inline, see helpers in
-`tests/test_visualize.py`). Assertions:
-* DOT contains `penwidth=2.5` AND a `dashed` token (proof of dim).
-* Mermaid contains `classDef fwForbidPath`, the FORBID node id is
-  assigned to that class, and contains `class ` ... ` fwDimmed;`.
-
-`test_to_cytoscape_round_trip` builds a real run, asserts
-`json.loads(json.dumps(to_cytoscape(g)))` equals the original,
-`meta.node_count == len(g.nodes)`, `meta.edge_count == len(g.edges)`,
-and edge IDs are `e0`, `e1`, ...
-
-`test_to_html_self_contained` asserts:
-* starts with `<!doctype html>`;
-* contains `<title>` containing the run id (escaped);
-* contains `mermaid.initialize`;
-* contains every node id from the graph at least once;
-* contains the `<table id="fw-nodes">` and `<table id="fw-decisions">`
-  markers.
-
-`test_cli_graph_html_format` calls `main(["graph", str(runlog),
-"--format", "html", "--output", str(out)])`, asserts return code 0
-and `out.read_text().startswith("<!doctype html>")`.
-
-`test_cli_graph_highlight_flag` calls `main([..., "--format", "dot",
-"--highlight", "violations", "--output", str(out)])` on a runlog that
-contains a violation; asserts `penwidth=2.5` in the output.
-
-### Determinism guarantees (must hold)
-* `to_cytoscape`: nodes sorted by id, edges in `graph.edges` order.
-* `to_html`: deterministic given a deterministic `to_mermaid`.
-* All new outputs end with `\n`.
-
-## Out of scope (explicit)
-* Clustering / subgraphs (Proposer 3) — defer.
-* SVG renderer.
-* No new pip deps. Pure stdlib.
-
-## Definition of done
-* `pytest -x -q` is green (the previous 249 plus 7 new tests).
-* `flowwarden/visualize.py` line count grows but no public function
-  signature is broken.
-* `flowwarden graph --format html` produces a self-contained HTML
-  page that opens in a browser and renders the DAG via Mermaid CDN.
+1. Append the four new symbols to `flowwarden/embedding.py`; update
+   `__all__`.
+2. Append `BackendSelection`, `_default_registry`, `select_backend`
+   to `flowwarden/calibration.py`; update `__all__`.
+3. Add `--select` to `flowwarden/cli.py` calibrate-semantic
+   subcommand.
+4. Write `tests/test_embedding_extensions.py`.
+5. `pytest -x -q`.

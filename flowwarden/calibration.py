@@ -23,8 +23,13 @@ from typing import Iterable
 
 from .embedding import (
     EmbeddingBackend,
+    EnsembleBackend,
     HashedNGramBackend,
+    IDF_DEFAULT_THRESHOLD,
+    TokenTfIdfBackend,
     cosine,
+    default_idf_weights,
+    default_token_idf,
     get_default_backend,
     split_sentences,
 )
@@ -266,6 +271,115 @@ def recommend_threshold(
     return pt.threshold, pt
 
 
+# ---------------------------------------------------------------------------
+# Backend registry + selector (semantic-prop v3)
+# ---------------------------------------------------------------------------
+
+
+def default_backend_registry() -> dict[str, EmbeddingBackend]:
+    """Named pool of embedding backends the operator may calibrate.
+
+    The set covers char-level (with and without IDF), token-level
+    TF-IDF, and a uniform-weighted ensemble of all three. Names are
+    stable identifiers for the ``flowwarden calibrate-semantic
+    --select`` CLI flag.
+    """
+    h = HashedNGramBackend()
+    h_idf = HashedNGramBackend(
+        idf=default_idf_weights(),
+        name="hashed-ngram-idf",
+        default_threshold=IDF_DEFAULT_THRESHOLD,
+    )
+    tok = TokenTfIdfBackend(idf=default_token_idf())
+    return {
+        "hashed-ngram": h,
+        "hashed-ngram-idf": h_idf,
+        "token-tfidf": tok,
+        "ensemble": EnsembleBackend(((h, 1.0), (h_idf, 1.0), (tok, 1.0))),
+    }
+
+
+@dataclass(frozen=True)
+class BackendSelection:
+    """Outcome of :func:`select_backend`.
+
+    Captures the chosen backend, its calibrated threshold, the
+    operating point, the full sweep report, and runner-up backends
+    (with the same recall floor) for transparency.
+    """
+
+    backend: EmbeddingBackend
+    threshold: float
+    point: CalibrationPoint
+    report: CalibrationReport
+    runners_up: tuple[tuple[str, CalibrationPoint], ...]
+
+    def to_dict(self) -> dict:
+        return {
+            "backend": getattr(self.backend, "name", self.backend.__class__.__name__),
+            "threshold": round(self.threshold, 6),
+            "precision": round(self.point.precision, 4),
+            "recall": round(self.point.recall, 4),
+            "f1": round(self.point.f1, 4),
+            "tp": self.point.tp,
+            "fp": self.point.fp,
+            "fn": self.point.fn,
+            "tn": self.point.tn,
+            "n_rows": self.report.n_rows,
+            "runners_up": [
+                {
+                    "backend": name,
+                    "precision": round(p.precision, 4),
+                    "recall": round(p.recall, 4),
+                    "f1": round(p.f1, 4),
+                    "threshold": round(p.threshold, 6),
+                }
+                for name, p in self.runners_up
+            ],
+        }
+
+
+def select_backend(
+    candidates: Iterable[EmbeddingBackend],
+    corpus: Iterable[dict] | None = None,
+    target_recall: float = 0.92,
+) -> BackendSelection:
+    """Calibrate every candidate, return the one with best precision
+    at the recall floor.
+
+    Tie-break order: ``(precision desc, f1 desc, fp asc, threshold
+    desc)`` — prefer the most precise, then most balanced, then the
+    strictest operating point. Raises ``ValueError`` if ``candidates``
+    is empty or no candidate meets ``target_recall``.
+    """
+    if not 0.0 <= target_recall <= 1.0:
+        raise ValueError(f"target_recall must be in [0,1], got {target_recall}")
+    rows = list(corpus) if corpus is not None else load_corpus()
+    cand_list = list(candidates)
+    if not cand_list:
+        raise ValueError("at least one candidate backend required")
+    scored: list[tuple[EmbeddingBackend, CalibrationPoint, CalibrationReport]] = []
+    for bk in cand_list:
+        rep = sweep(rows, backend=bk)
+        pt = rep.best_for_recall(target_recall)
+        if pt is None:
+            continue
+        scored.append((bk, pt, rep))
+    if not scored:
+        raise ValueError(
+            f"no candidate meets target_recall={target_recall} "
+            f"(tried {len(cand_list)} backend(s))"
+        )
+    scored.sort(key=lambda t: (-t[1].precision, -t[1].f1, t[1].fp, -t[1].threshold))
+    bk, pt, rep = scored[0]
+    runners = tuple(
+        (getattr(b, "name", b.__class__.__name__), p) for b, p, _ in scored[1:]
+    )
+    return BackendSelection(
+        backend=bk, threshold=pt.threshold, point=pt, report=rep, runners_up=runners
+    )
+
+
 __all__ = [
     "DEFAULT_CORPUS_PATH",
     "REQUIRED_FIELDS",
@@ -274,4 +388,7 @@ __all__ = [
     "CalibrationReport",
     "sweep",
     "recommend_threshold",
+    "BackendSelection",
+    "select_backend",
+    "default_backend_registry",
 ]

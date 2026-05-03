@@ -1,70 +1,68 @@
-# Proposer 2 — Interop framing (Cytoscape + standalone HTML)
-
-**Module under improvement**: `flowwarden/visualize.py`.
+# Proposer 2 — `EnsembleBackend` over multiple embedding backends
 
 ## Framing
-Auditors don't run `dot -Tsvg` in their browser, and Mermaid blocks
-inside Markdown require GitHub-style rendering. The module should
-emit two more interchange formats so that:
-* a SOC team can paste a single `.html` file into a ticket and see
-  the DAG without installing anything (Mermaid embedded via CDN
-  fallback or inline pan/zoom SVG-by-Mermaid);
-* a custom dashboard (Cytoscape.js, d3-graphviz, Sigma, ELK) can
-  consume a stable JSON shape.
 
-## Concrete additions
+Different embedding families fail on different paraphrase shapes:
 
-### `to_cytoscape(graph) -> dict`
-Returns the standard
-[Cytoscape.js elements format](https://js.cytoscape.org/#notation/elements-json):
+* `HashedNGramBackend` — strong on lexical overlap, weak on
+  word-replacement paraphrases.
+* (Hypothetical) token-level backend — strong on word swaps with
+  shared stems, weak on heavy reorderings of common words.
+
+Instead of forcing the operator to pick *one* backend, add an
+`EnsembleBackend` that **linearly combines the cosines of N child
+backends** with caller-supplied weights. This is a structural change:
+the ensemble adapts to whatever backends are available now and
+later.
+
+## Concrete deliverable
+
+New class `EnsembleBackend(EmbeddingBackend)` in
+`flowwarden/embedding.py`:
 
 ```python
-{
-  "elements": {
-    "nodes": [
-      {"data": {"id": ..., "label": ..., "kind": ...,
-                "decision": ..., "labels_out": [...],
-                "byte_lo": int|None, "byte_hi": int|None}},
-      ...
-    ],
-    "edges": [
-      {"data": {"id": "e0", "source": ..., "target": ...,
-                "labels": [...], "channel": ...}},
-      ...
-    ],
-  },
-  "meta": {"run_id": ..., "node_count": N, "edge_count": M,
-           "decisions": {"FORBID": 1, "ALLOW": 4, ...}},
-}
+@dataclass
+class EnsembleBackend:
+    members: tuple[tuple[EmbeddingBackend, float], ...]   # (backend, weight)
+    name: str = "ensemble"
+    dim: int = EMBED_DIM
+    default_threshold: float = 0.40
+
+    def embed(self, text: str) -> tuple[float, ...]:
+        # Concatenate per-member unit vectors scaled by sqrt(weight),
+        # then renormalise. cosine(ens(a), ens(b)) =
+        # sum_i w_i * cosine(b_i(a), b_i(b)) / sum_i w_i.
+        ...
 ```
 
-Deterministic ordering (sort by node id, edges in graph order).
-JSON-serialisable. No randomness.
+Why this trick: cosine over the concatenation of two unit vectors
+scaled by `sqrt(w_i)` equals the weighted average cosine, so we get
+the full convex combination *without* changing the call signature
+(`embed -> tuple[float, ...]`). All existing call sites
+(`embedding_label_recovery`, `hits`, `sweep`, `_score_row`) keep
+working because they only call `cosine(embed(a), embed(b))`.
 
-### `to_html(graph, *, title=None, embed="mermaid") -> str`
-A complete `<!doctype html>` document. By default embeds the Mermaid
-output inside a `<div class="mermaid">` and pulls `mermaid.min.js`
-from a CDN with `mermaid.initialize({startOnLoad:true})`. Includes:
-* a `<table>` of nodes with id, kind, name, decision, labels_out;
-* a `<table>` of policy decisions counted by type (`FORBID: 1`).
+The ensemble's `dim` becomes `sum(m.dim for m, _ in members)` — small
+break of the "256-everywhere" invariant, but the only constraint
+callers have is "two vectors are equal-length", which holds.
 
-`embed="cytoscape"` swaps the body for a Cytoscape.js init that
-parses the `to_cytoscape(graph)` JSON inlined as a `<script
-type="application/json">` payload. Pure-string assembly, escaped via
-`html.escape`. No template engine dep.
+## Tests (`tests/test_ensemble_backend.py`)
 
-### CLI
-* `flowwarden graph --format cytoscape` → JSON to stdout.
-* `flowwarden graph --format html` → HTML to stdout / `--output`.
-* HTML report inherits the existing `--title` flag.
+1. **Algebraic identity**: with two identical members at weight 1.0,
+   `cosine(ens.embed(a), ens.embed(b))` ≈ `cosine(child.embed(a),
+   child.embed(b))` (within 1e-6).
+2. **Weight monotonicity**: an ensemble with `[(A, 0.9), (B, 0.1)]`
+   produces a cosine closer to A's cosine than to B's on a
+   case-by-case test.
+3. **Calibration integration**: `sweep(load_corpus(),
+   backend=EnsembleBackend(((HashedNGramBackend(), 1.0),
+   (HashedNGramBackend(idf=default_idf_weights()), 1.0))))` returns a
+   `CalibrationReport` whose `best_f1.f1` ≥ either child alone.
+4. **Recovery smoke test**: ensemble flows through
+   `embedding_label_recovery` with no exceptions.
 
-### Tests
-* `to_cytoscape` returns a dict that survives `json.dumps`/`loads`
-  round-trip; counts match `len(graph.nodes)` / `len(graph.edges)`.
-* `to_html` output starts with `<!doctype html>`, contains the run
-  id, contains a non-empty Mermaid block, contains every node id.
+## Out of scope
 
-## Trade-off vs Proposer 1
-This proposer prioritises *new surface* (formats) over *better signal
-in existing formats* (highlighting). Both are valuable; a refiner
-should combine.
+No new individual backends in this proposer — ensemble is the
+contribution. The benchmark in test 3 uses the existing IDF and
+non-IDF hashed-ngram backends as the two members.
