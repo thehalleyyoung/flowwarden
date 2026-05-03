@@ -147,3 +147,26 @@ def test_evaluate_flow_returns_no_decisions_for_unrelated_label():
     # No rule mentions a "benign" label so the decision list must be empty.
     assert decisions == []
     assert len(decisions) == 0
+
+
+def test_forbid_dominates_allow_in_full_decision_set():
+    """Numeric: over a PII→send_email flow, FORBID must outnumber ALLOW
+    by at least 1 and the combined verdict must be FORBID."""
+    from flowwarden.policy import combine_decisions
+    pol = parse_policy(SOURCE)
+    labels = LabelSet({Label("pii", level="confidential")})
+    decisions = pol.evaluate_flow(labels, kind="tool", name="send_email")
+    forbids = sum(1 for _, d in decisions if d == Decision.FORBID)
+    allows = sum(1 for _, d in decisions if d == Decision.ALLOW)
+    assert forbids >= 1
+    assert forbids - allows >= 1
+    assert combine_decisions(decisions) == Decision.FORBID
+
+
+def test_parse_policy_rule_kind_distribution_is_exact():
+    pol = parse_policy(SOURCE)
+    kinds = [r.kind for r in pol.rules]
+    # Exact multiset equality — any change in SOURCE counts breaks this.
+    assert sorted(kinds) == sorted(["forbid", "allow", "forbid", "require", "require"])
+    # Ratio of forbid to total must be 2/5 = 0.4 within float tolerance.
+    assert abs(kinds.count("forbid") / len(kinds) - 0.4) < 1e-9

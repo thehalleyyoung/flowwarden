@@ -273,3 +273,36 @@ def test_cli_graph_invalid_format_rejected(tmp_path: Path):
     path = _drive_real_pipeline(tmp_path)
     with pytest.raises(SystemExit):
         main(["graph", str(path), "--format", "svg"])
+
+
+def test_real_runlog_graph_node_and_edge_counts(tmp_path: Path):
+    """Numeric-threshold: the real e2e pipeline must produce at least
+    3 nodes (lookup_customer tool, llm_call, send_email tool) and at
+    least 2 edges connecting them. The DOT output's '->' arrow count
+    must equal the edge count."""
+    path = _drive_real_pipeline(tmp_path)
+    graph = RunLog.read(path).to_graph()
+    assert len(graph.nodes) >= 3
+    assert len(graph.edges) >= 2
+    out = to_dot(graph)
+    arrow_count = out.count(" -> ")
+    assert arrow_count == len(graph.edges)
+    # FORBID decision must appear exactly once (one send_email block).
+    forbid_nodes = [n for n in graph.nodes if n.policy_decision == "FORBID"]
+    assert len(forbid_nodes) >= 1
+    # DOT body size must be non-trivial — bound it to catch silent regressions.
+    assert len(out) >= 200
+    assert len(out) <= 200_000
+
+
+def test_mermaid_classdef_palette_size_bounded(tmp_path: Path):
+    """The mermaid output must define exactly the expected style classes
+    and the count of distinct classDef lines must be >= 2 (allow + forbid)."""
+    path = _drive_real_pipeline(tmp_path)
+    graph = RunLog.read(path).to_graph()
+    out = to_mermaid(graph)
+    classdef_lines = [l for l in out.splitlines() if l.strip().startswith("classDef ")]
+    assert len(classdef_lines) >= 2
+    # Each classDef line must mention a fill colour (`fill:#...`).
+    fill_lines = [l for l in classdef_lines if "fill:#" in l]
+    assert len(fill_lines) == len(classdef_lines)

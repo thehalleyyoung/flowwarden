@@ -141,6 +141,12 @@ def test_openai_adapter_blocks_pii_via_dispatch_tool_call():
     nodes = [n for n in run.graph.nodes if n.kind == "tool_call"]
     assert {n.name for n in nodes} == {"lookup_customer", "send_email"}
     assert any(n.policy_decision == "FORBID" for n in nodes if n.name == "send_email")
+    # Numeric-threshold bounds on the provenance graph and record content.
+    assert len(nodes) == 2
+    forbidden = [n for n in nodes if n.policy_decision == "FORBID"]
+    assert len(forbidden) == 1 and forbidden[0].name == "send_email"
+    assert len(record) >= 30  # "Customer c-7: Jane Doe ssn 123-45-6789"
+    assert record.count("-") >= 2  # ssn has two dashes
 
 
 def test_openai_adapter_rejects_mismatched_tool_call():
@@ -207,6 +213,10 @@ def test_langchain_bulk_wrap_with_per_tool_labels():
     assert set(bindings) == {"lookup_customer", "send_email"}
     reg = get_tool_registry()
     assert reg["lookup_customer"].accepts["__attrs__"]["adapter_source"] == "langchain"
+    # Numeric-threshold: exactly two bindings, both registered.
+    assert len(bindings) == 2
+    assert all(name in reg for name in bindings)
+    assert reg["send_email"].accepts["__attrs__"]["adapter_source"] == "langchain"
 
 
 def test_langchain_adapter_falls_through_outside_run():
@@ -352,3 +362,11 @@ def test_three_ecosystems_mix_in_one_run():
         for name in ("lookup_customer", "summariser", "send_email")
     }
     assert sources == {"openai", "langchain", "mcp"}
+    # Three distinct adapter sources must be present.
+    assert len(sources) == 3
+    # The summariser actually produced content from the lookup record.
+    assert len(summary) >= len("summary: ") + 10
+    assert summary.startswith("summary: Customer c-3")
+    # Registry must expose exactly the three tools we wired up.
+    reg = get_tool_registry()
+    assert {"lookup_customer", "summariser", "send_email"}.issubset(set(reg))

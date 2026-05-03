@@ -117,3 +117,37 @@ def test_label_attrs_pattern_parse_roundtrip():
     # Exactly one attribute pair on a single-attr label.
     assert len(lbl.attrs) == 1
     assert lbl.attrs[0] == ("tenant", "acme")
+
+
+def test_lattice_dense_partial_order_counts():
+    """Numeric-threshold sanity: over N labels at distinct levels, the
+    flows_to relation must form a strict total order with exactly
+    N*(N-1)/2 strict-less-than pairs and N reflexive pairs."""
+    lat = Lattice()
+    levels = ["public", "internal", "confidential", "secret"]
+    nodes = [lat.register(Label(f"L_{lv}", level=lv)) for lv in levels]
+    n = len(nodes)
+    reflexive = sum(1 for x in nodes if lat.flows_to(x, x))
+    strict_lt = sum(
+        1 for i, a in enumerate(nodes) for j, b in enumerate(nodes)
+        if i != j and lat.flows_to(a, b) and not lat.flows_to(b, a)
+    )
+    assert reflexive == n == 4
+    assert strict_lt == n * (n - 1) // 2 == 6
+    # LUB over the full chain must equal the top element.
+    top = lat.least_upper_bound(nodes)
+    assert top is not None and top.level == "secret"
+
+
+def test_label_set_associativity_and_disjoint_ratio():
+    a = Label("a", level="public")
+    b = Label("b", level="internal")
+    c = Label("c", level="confidential")
+    s1, s2, s3 = LabelSet({a}), LabelSet({b}), LabelSet({c})
+    left = (s1 | s2) | s3
+    right = s1 | (s2 | s3)
+    assert left.names() == right.names() == {"a", "b", "c"}
+    # Pairwise meets of disjoint singletons must be empty (ratio 0/3 == 0.0).
+    empty_meets = sum(1 for x, y in [(s1, s2), (s2, s3), (s1, s3)]
+                      if len(x.meet(y).names()) == 0)
+    assert empty_meets / 3 == 1.0
