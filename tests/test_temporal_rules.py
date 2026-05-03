@@ -270,6 +270,25 @@ def test_temporal_rule_via_llm_sink():
 # ---------------------------------------------------------------------------
 
 
+def test_evaluate_temporal_decision_count_is_exactly_one_per_matching_rule():
+    # Two unconditional temporal rules over send_email -> exactly 2 decisions.
+    pol = parse_policy(
+        "require authority_check before tool(send_email).\n"
+        "require pii_review before tool(send_email).\n"
+    )
+    out = pol.evaluate_temporal(kind="tool", name="send_email", event_log=[])
+    assert len(out) == 2
+    assert sum(1 for _, d in out if d == Decision.REQUIRE_FAIL) == 2
+    # After both events fire, exactly 2 OKs.
+    log = [
+        {"kind": "event", "name": "authority_check"},
+        {"kind": "event", "name": "pii_review"},
+    ]
+    out2 = pol.evaluate_temporal(kind="tool", name="send_email", event_log=log)
+    assert len(out2) == 2
+    assert sum(1 for _, d in out2 if d == Decision.REQUIRE_OK) == 2
+
+
 def test_e2e_fixture_temporal_policy_blocks_then_permits(tmp_path):
     """End-to-end: real policy.fw fixture drives a multi-step agent run.
 
@@ -329,3 +348,51 @@ def test_e2e_fixture_temporal_policy_blocks_then_permits(tmp_path):
         # Either the temporal or PII rule may fire first; both are
         # genuine forbids. Assert at least one is present.
         assert "pii" in msg or "authority_check" in msg
+
+
+def test_e2e_temporal_fixture_decision_log_numeric_bounds(tmp_path):
+    """Strict numeric bounds on decision-log size after a multi-step
+    agent run gated by a temporal rule loaded from a file fixture."""
+    policy_path = tmp_path / "ordering.fw"
+    policy_path.write_text(
+        "require authority_check before tool(write_*) "
+        "when tool(read_*) preceded.\n"
+        "require pii_review before llm_call(*) when tool(crm_*) preceded.\n",
+        encoding="utf-8",
+    )
+    pol_text = policy_path.read_text(encoding="utf-8")
+    parsed = parse_policy(pol_text)
+    # Fixture parser must yield exactly 2 temporal rules and 0 plain rules.
+    assert len(parsed.temporal_rules) == 2
+    assert len(parsed.rules) == 0
+
+    @tool()
+    def read_file(path: str) -> str:
+        return f"data:{path}"
+
+    @tool()
+    def write_file(path: str, body: str) -> str:
+        return f"wrote:{path}:{len(body)}"
+
+    with install(pol_text) as run:
+        # 5 reads, then 5 blocked writes, then auth + 5 successful writes.
+        for i in range(5):
+            read_file(f"r{i}.txt")
+        blocked = 0
+        for i in range(5):
+            try:
+                write_file(f"w{i}.txt", "x" * 16)
+            except FlowViolation:
+                blocked += 1
+        assert blocked == 5  # all 5 writes blocked exactly
+        run.declare_event("authority_check", actor="ops")
+        for i in range(5, 10):
+            out = write_file(f"w{i}.txt", "x" * 16)
+            assert out == f"wrote:w{i}.txt:16"
+    # Decision log must contain at least 5 REQUIRE_FAILs and 5 REQUIRE_OKs.
+    fails = sum(1 for d in run.decisions if d["decision"] == "REQUIRE_FAIL")
+    oks = sum(1 for d in run.decisions if d["decision"] == "REQUIRE_OK")
+    assert fails >= 5
+    assert oks >= 5
+    # Total decisions must be at least 10 (5 fail + 5 ok at minimum).
+    assert len(run.decisions) >= 10

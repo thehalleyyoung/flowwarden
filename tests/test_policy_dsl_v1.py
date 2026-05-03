@@ -35,6 +35,9 @@ def test_label_and_requires_both():
     assert pol.evaluate_flow(only_pii, kind="tool", name="send_email") == []
     decisions = pol.evaluate_flow(both, kind="tool", name="send_email")
     assert any(d == Decision.FORBID for _, d in decisions)
+    # Numeric: parsed exactly one rule, exactly one decision returned.
+    assert len(pol.rules) == 1
+    assert len(decisions) == 1
 
 
 def test_label_or_triggers_on_either():
@@ -221,6 +224,8 @@ def test_policy_roundtrip_through_dict():
     d = pol.to_dict()
     pol2 = Policy.from_dict(d)
     assert len(pol2.rules) == len(pol.rules)
+    # SAMPLE_V1: 4 flow rules + 2 require = 6 (config is separate).
+    assert len(pol.rules) == 6, f"expected 6 rules, got {len(pol.rules)}"
     for a, b in zip(pol.rules, pol2.rules):
         assert a.kind == b.kind
         assert str(a.sink) == str(b.sink)
@@ -245,6 +250,12 @@ def test_policy_to_dict_is_json_serialisable():
     s = json.dumps(pol.to_dict())
     again = Policy.from_dict(json.loads(s))
     assert len(again.rules) == len(pol.rules)
+    # The serialised form must be substantive — not an empty `{}` or `[]`.
+    assert len(s) >= 400, f"serialised policy unexpectedly small: {len(s)} bytes"
+    # Round-trip is byte-stable when keys are sorted.
+    s2 = json.dumps(again.to_dict(), sort_keys=True)
+    s1 = json.dumps(pol.to_dict(), sort_keys=True)
+    assert s1 == s2, "JSON round-trip is not byte-stable"
 
 
 # ---------------------------------------------------------------------------

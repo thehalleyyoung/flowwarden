@@ -163,6 +163,20 @@ def test_forbid_dominates_allow_in_full_decision_set():
     assert combine_decisions(decisions) == Decision.FORBID
 
 
+def test_evaluate_flow_decision_set_size_bounds():
+    # PII -> send_email: rule[0] forbids, rule[1] is for summariser only.
+    # Exactly one decision must come back, and it must be FORBID.
+    pol = parse_policy(SOURCE)
+    labels = LabelSet({Label("pii", level="confidential")})
+    decisions = pol.evaluate_flow(labels, kind="tool", name="send_email")
+    assert len(decisions) == 1
+    assert decisions[0][1] == Decision.FORBID
+    # And summariser sink yields exactly one ALLOW.
+    allowed = pol.evaluate_flow(labels, kind="tool", name="summariser")
+    assert len(allowed) == 1
+    assert allowed[0][1] == Decision.ALLOW
+
+
 def test_parse_policy_rule_kind_distribution_is_exact():
     pol = parse_policy(SOURCE)
     kinds = [r.kind for r in pol.rules]
@@ -170,3 +184,36 @@ def test_parse_policy_rule_kind_distribution_is_exact():
     assert sorted(kinds) == sorted(["forbid", "allow", "forbid", "require", "require"])
     # Ratio of forbid to total must be 2/5 = 0.4 within float tolerance.
     assert abs(kinds.count("forbid") / len(kinds) - 0.4) < 1e-9
+
+
+def test_e2e_fixture_policy_file_parses_with_exact_rule_counts():
+    """End-to-end: load the on-disk tests/fixtures/policy.fw and pin
+    its parsed structure against hand-counted numeric thresholds."""
+    from pathlib import Path
+    fixture = Path(__file__).parent / "fixtures" / "policy.fw"
+    src = fixture.read_text(encoding="utf-8")
+    # Fixture must be a non-trivial real policy file, not a stub.
+    assert len(src) >= 200, f"fixture too small: {len(src)} bytes"
+    pol = parse_policy(src)
+    # Hand-counted from tests/fixtures/policy.fw:
+    #   3 forbids, 1 allow, 2 requires, 0 temporals, 1 config.
+    kinds = [r.kind for r in pol.rules]
+    assert kinds.count("forbid") == 3
+    assert kinds.count("allow") == 1
+    assert kinds.count("require") == 2
+    assert len(pol.rules) == 6
+    assert len(pol.temporal_rules) == 0
+    # PII -> send_email must be FORBID with at least one decision.
+    labels = LabelSet({Label("pii", level="confidential")})
+    decs = pol.evaluate_flow(labels, kind="tool", name="send_email")
+    forbids = sum(1 for _, d in decs if d == Decision.FORBID)
+    assert forbids >= 1
+    # provenance_coverage threshold in the fixture is exactly 0.50.
+    cov_rule = next(r for r in pol.rules if r.requirement == "provenance_coverage")
+    assert abs(float(cov_rule.requirement_arg) - 0.50) < 1e-9
+    assert pol.evaluate_requirement(cov_rule, coverage=0.50) == Decision.REQUIRE_OK
+    assert pol.evaluate_requirement(cov_rule, coverage=0.49) == Decision.REQUIRE_FAIL
+    # Config float bound from the fixture.
+    theta = pol.get_config("embedding_theta", task="customer-support")
+    assert isinstance(theta, float) and 0.0 < theta < 1.0
+    assert abs(theta - 0.78) < 1e-9

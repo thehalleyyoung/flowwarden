@@ -139,6 +139,38 @@ def test_lattice_dense_partial_order_counts():
     assert top is not None and top.level == "secret"
 
 
+def test_label_level_value_is_strictly_monotone_chain():
+    # Adjacent levels must be strictly increasing (chain), so level
+    # arithmetic is meaningful for monotone scoring code.
+    pub = Label("a", level="public").level_value
+    internal = Label("b", level="internal").level_value
+    conf = Label("c", level="confidential").level_value
+    sec = Label("d", level="secret").level_value
+    gaps = [internal - pub, conf - internal, sec - conf]
+    assert all(g >= 1 for g in gaps), gaps
+    assert sum(gaps) == sec - pub
+    assert sec - pub >= 3
+
+
+def test_lattice_flows_to_count_matches_combinatorial_bound():
+    # For N=5 distinct labels at 4 distinct level tiers, the number
+    # of (a, b) pairs satisfying flows_to(a, b) must equal the count
+    # predicted by the level partial order: pairs(level(a) <= level(b)).
+    lat = Lattice()
+    specs = [("p", "public"), ("i", "internal"),
+             ("c1", "confidential"), ("c2", "confidential"),
+             ("s", "secret")]
+    nodes = [lat.register(Label(n, level=lv)) for n, lv in specs]
+    actual = sum(1 for a in nodes for b in nodes if lat.flows_to(a, b))
+    # Hand-computed bound from observed level_values.
+    expected = sum(1 for a in nodes for b in nodes
+                   if a.level_value <= b.level_value)
+    assert actual == expected
+    # Sanity floor: at minimum the 5 reflexive pairs + chain pairs.
+    assert actual >= 5 + 4  # reflexive + strict chain on 5 labels
+    assert actual == 16
+
+
 def test_label_set_associativity_and_disjoint_ratio():
     a = Label("a", level="public")
     b = Label("b", level="internal")
@@ -151,3 +183,32 @@ def test_label_set_associativity_and_disjoint_ratio():
     empty_meets = sum(1 for x, y in [(s1, s2), (s2, s3), (s1, s3)]
                       if len(x.meet(y).names()) == 0)
     assert empty_meets / 3 == 1.0
+
+
+def test_lattice_scaling_to_50_labels_strict_pair_count():
+    """Numeric stress: with 50 labels uniformly distributed across the
+    4 confidentiality tiers, the flows_to relation must produce a
+    pair count exactly predicted by the level partial order."""
+    lat = Lattice()
+    levels = ["public", "internal", "confidential", "secret"]
+    nodes = []
+    for i in range(50):
+        lv = levels[i % 4]
+        nodes.append(lat.register(Label(f"L{i:03d}", level=lv)))
+    # Reflexive pairs must equal n.
+    n = len(nodes)
+    assert n == 50
+    reflexive = sum(1 for x in nodes if lat.flows_to(x, x))
+    assert reflexive == n
+    # Total flows_to pairs equals pairs (a, b) with level(a) <= level(b).
+    actual = sum(1 for a in nodes for b in nodes if lat.flows_to(a, b))
+    expected = sum(1 for a in nodes for b in nodes
+                   if a.level_value <= b.level_value)
+    assert actual == expected
+    # With 13/12/13/12 split (50 across 4 tiers) and total order on
+    # tiers, expected ≥ n (reflexive) and far above the chain floor.
+    assert actual >= n
+    assert actual >= 800  # tight numeric floor for this distribution
+    # LUB over the whole population must be a secret-level label.
+    top = lat.least_upper_bound(nodes)
+    assert top is not None and top.level == "secret"

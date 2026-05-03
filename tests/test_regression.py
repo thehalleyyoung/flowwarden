@@ -138,6 +138,20 @@ def test_summarize_run_counts_real_pipeline_events(tmp_path: Path):
     assert m.marker_preservation_rate == pytest.approx(1.0)
     # Coverage must be > 0 (the LLM output inherits the PII label).
     assert 0.0 < m.label_coverage <= 1.0
+    # Strict numeric thresholds for the clean baseline pipeline:
+    # exactly one llm_call, exactly one violation (the forbidden send_email),
+    # at least 2 distinct tools and exactly 1 distinct label ("pii").
+    assert m.n_llm_calls == 1
+    assert m.n_violations == 1
+    assert m.n_tool_calls == 2
+    assert len(m.distinct_tools) == 2
+    assert "pii" in m.distinct_labels and len(m.distinct_labels) >= 1
+    # Run-log file must be non-trivially sized (real JSONL with multiple events).
+    size = p.stat().st_size
+    assert size > 256, f"runlog too small: {size} bytes"
+    # And it must contain at least 4 JSONL lines (header + tool + llm + tool).
+    nlines = sum(1 for _ in p.read_text(encoding="utf-8").splitlines() if _.strip())
+    assert nlines >= 4, f"expected >=4 JSONL events, got {nlines}"
 
 
 def test_summarize_runs_glob_and_directory(tmp_path: Path):
@@ -179,6 +193,16 @@ def test_analyze_detects_marker_preservation_regression(tmp_path: Path):
     # The README label coverage floor (0.95) is not necessarily breached
     # by the marker strip, but coverage falls or stays — never rises.
     assert curr.label_coverage <= base.label_coverage + 1e-9
+    # Strict numerics: baseline preserves all markers (1.0), regressed strips
+    # them all (0.0). Violation count exactly doubles 1 → 2.
+    assert base.marker_preservation_rate == pytest.approx(1.0)
+    assert curr.marker_preservation_rate == pytest.approx(0.0)
+    assert base.n_violations == 1 and curr.n_violations == 2
+    # The regression drop on marker preservation is the full unit interval.
+    drop = base.marker_preservation_rate - curr.marker_preservation_rate
+    assert drop >= 0.99, f"expected drop ~= 1.0, got {drop}"
+    # At least the two named alerts should have fired (no fewer).
+    assert len(report.alerts) >= 2
 
 
 def test_analyze_clean_vs_clean_is_ok(tmp_path: Path):
@@ -230,6 +254,11 @@ def test_to_markdown_includes_status_and_metrics(tmp_path: Path):
     assert any(
         f"`{report.status}`" in line for line in md.splitlines()
     )
+    # Numeric thresholds: real markdown reports must be substantive.
+    assert len(md) >= 400, f"markdown too short: {len(md)} bytes"
+    assert md.count("\n") >= 8, f"markdown too few lines: {md.count(chr(10))}"
+    # Must mention at least one of the two specific alert codes.
+    assert ("marker_preservation_floor" in md) or ("violation_count_increase" in md)
 
 
 # ---------------------------------------------------------------------------
