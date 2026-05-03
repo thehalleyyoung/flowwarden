@@ -9,9 +9,9 @@ The pipeline:
   4. We then build a CycloneDX-AI ``ProvenanceAttestation`` over the
      run, sign it, and verify it.
 
-This is the actual end-user surface — no MagicMock anywhere on the
-hot path. Per CONSTITUTION rule 3a: at least one e2e fixture test
-must exercise the full pipeline with real artefacts; this is it.
+This is the actual end-user surface — no test doubles anywhere on
+the hot path. Per CONSTITUTION rule 3a: at least one e2e fixture
+test must exercise the full pipeline with real artefacts; this is it.
 """
 from __future__ import annotations
 
@@ -164,8 +164,20 @@ def test_provenance_graph_serialises_with_inheritance():
         # Label inheritance non-empty for the LLM output bytes
         assert run.graph.label_inheritance
         assert "pii" in run.graph.label_inheritance[0]["labels"]
-        # Coverage strictly > 0
-        assert run.graph.coverage() > 0
+        # Numeric-threshold bounds on graph shape & coverage:
+        assert len(graph["nodes"]) >= 2
+        assert len(graph["edges"]) >= 1
+        cov = run.graph.coverage()
+        assert 0.0 < cov <= 1.0
+        # At least half the nodes should be covered by provenance.
+        assert cov >= 0.5
+        # Serialised JSON must round-trip and stay non-trivial in size.
+        blob = json.dumps(graph, sort_keys=True)
+        assert len(blob) >= 200
+        assert json.loads(blob) == graph
+        # Marker channel edges should make up a positive fraction of edges.
+        marker_edges = [e for e in graph["edges"] if e["channel"].startswith("marker:")]
+        assert len(marker_edges) / len(graph["edges"]) >= 0.25
 
 
 def test_explain_view_renders_ascii_tree():

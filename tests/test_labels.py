@@ -23,8 +23,18 @@ def test_label_set_join_meet():
     a = Label("pii"); b = Label("secret", level="secret"); c = Label("public", level="public")
     s1 = LabelSet({a, b})
     s2 = LabelSet({b, c})
-    assert (s1 | s2).names() == {"pii", "secret", "public"}
-    assert s1.meet(s2).names() == {"secret"}
+    joined = s1 | s2
+    met = s1.meet(s2)
+    assert joined.names() == {"pii", "secret", "public"}
+    assert met.names() == {"secret"}
+    # Numeric-threshold bounds on lattice ops:
+    assert len(joined.names()) == 3
+    assert len(met.names()) == 1
+    # Join must be a superset of both inputs and meet a subset.
+    assert joined.names() >= s1.names() and joined.names() >= s2.names()
+    assert met.names() <= s1.names() and met.names() <= s2.names()
+    # Distinct-name growth ratio: union triples a singleton vs meet.
+    assert len(joined.names()) / max(len(met.names()), 1) >= 3.0
 
 
 def test_lattice_flows_to_partial_order():
@@ -35,6 +45,19 @@ def test_lattice_flows_to_partial_order():
     assert lat.flows_to(public, pii)
     assert lat.flows_to(pii, secret)
     assert not lat.flows_to(secret, public)
+    # Reflexivity: every label flows to itself.
+    for lbl in (pii, public, secret):
+        assert lat.flows_to(lbl, lbl)
+    # Transitivity: public ≤ pii ≤ secret implies public ≤ secret.
+    assert lat.flows_to(public, secret)
+    # Antisymmetry on the strict ordering: at most one direction holds
+    # for any unordered pair of distinct labels at distinct levels.
+    pairs = [(public, pii), (pii, secret), (public, secret)]
+    strict_one_way = sum(
+        1 for lo, hi in pairs
+        if lat.flows_to(lo, hi) and not lat.flows_to(hi, lo)
+    )
+    assert strict_one_way == 3
 
 
 def test_lattice_register_conflict():
@@ -42,3 +65,55 @@ def test_lattice_register_conflict():
     lat.register(Label("pii", level="confidential"))
     with pytest.raises(ValueError):
         lat.register(Label("pii", level="public"))
+
+
+def test_label_level_value_strict_ordering():
+    # Numeric level values must be strictly monotonic across the four
+    # canonical confidentiality tiers; otherwise flows_to is ill-defined.
+    pub = Label("a", level="public").level_value
+    internal = Label("b", level="internal").level_value
+    conf = Label("c", level="confidential").level_value
+    sec = Label("d", level="secret").level_value
+    assert pub < internal < conf < sec
+    # Span must be at least 3 (one unit per gap).
+    assert sec - pub >= 3
+
+
+def test_lattice_least_upper_bound_picks_highest_level():
+    lat = Lattice()
+    pub = lat.register(Label("public", level="public"))
+    pii = lat.register(Label("pii", level="confidential"))
+    sec = lat.register(Label("secret", level="secret"))
+    lub = lat.least_upper_bound([pub, pii, sec])
+    assert lub is not None
+    assert lub.level == "secret"
+    # LUB over a singleton must be that label itself.
+    assert lat.least_upper_bound([pii]) == pii
+    # LUB over the empty set is None (defined by the lattice contract).
+    assert lat.least_upper_bound([]) is None
+
+
+def test_label_set_idempotent_and_commutative():
+    a = Label("pii"); b = Label("secret", level="secret")
+    s = LabelSet({a, b})
+    # Idempotence: x | x == x  and  x ∩ x == x
+    assert (s | s).names() == s.names()
+    assert s.meet(s).names() == s.names()
+    # Commutativity on the set-level operations.
+    other = LabelSet({Label("public", level="public"), b})
+    assert (s | other).names() == (other | s).names()
+    assert s.meet(other).names() == other.meet(s).names()
+    # Cardinality bound: union cannot shrink, meet cannot grow.
+    assert len((s | other).names()) >= max(len(s.names()), len(other.names()))
+    assert len(s.meet(other).names()) <= min(len(s.names()), len(other.names()))
+
+
+def test_label_attrs_pattern_parse_roundtrip():
+    spec = "tenant=acme"
+    lbl = Label.from_str(spec)
+    # Parsed label must round-trip its attribute back through matches().
+    assert lbl.matches(spec)
+    assert not lbl.matches("tenant=globex")
+    # Exactly one attribute pair on a single-attr label.
+    assert len(lbl.attrs) == 1
+    assert lbl.attrs[0] == ("tenant", "acme")
