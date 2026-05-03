@@ -118,7 +118,7 @@ class Lattice:
     def register(self, label: Label) -> Label:
         if label.name in self.labels and self.labels[label.name] != label:
             existing = self.labels[label.name]
-            if existing.level != label.level:
+            if existing.level != label.level or existing.attrs != label.attrs:
                 raise ValueError(
                     f"Label {label.name} already registered at level "
                     f"{existing.level}; cannot redefine to {label.level}"
@@ -133,4 +133,4 @@ class Lattice:
         labels = list(labels)
         if not labels:
             return None
-        return max(labels, key=lambda l: l.level_value)
+        return max(labels, key=lambda l: (l.level_value, l.name))

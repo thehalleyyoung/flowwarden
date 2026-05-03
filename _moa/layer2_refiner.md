@@ -1,76 +1,98 @@
-# Layer-2 refiner — adopt P3's structure, integrate P1 and P2
+# Layer 2 refiner
 
-## Decision
+## Selected base structure
+**Proposer 2** (stratified / per-kind). It's the highest-leverage
+because it produces a `KindThresholdMap` the runtime can actually
+consume per call. Statistical and cost dimensions become *modifiers*
+on top of stratification.
 
-I take **Proposer 3's framing as the load-bearing structure**: the
-operator-facing pain point is "which backend + threshold should I
-deploy?" and the contribution that actually moves that needle is the
-`select_backend` selector. P1 and P2's individual backends are real
-improvements but their value is multiplied when the selector can
-*pick among them*.
+## Integration plan
 
-## Integrated plan
+Take Proposer 2's `StratifiedReport` / `KindThresholdMap` as the
+spine. Fold in:
 
-A single, coherent thematic improvement with three layers, all in
-`flowwarden/embedding.py` and `flowwarden/calibration.py`:
+- **From Proposer 1**: attach `ConfidenceInterval` to every
+  `CalibrationPoint` exposed in `to_dict()`. Implement
+  `wilson_interval` once, re-use it for precision and recall.
+  Bootstrap CI is for the *aggregate* threshold to keep cost low —
+  resampling each kind separately is too expensive at low row counts.
+- **From Proposer 3**: add `CostModel` and `min_cost_threshold`, but
+  also make `fit_kind_thresholds` accept a `CostModel` so per-kind
+  thresholds minimise cost rather than just hit a recall floor.
+  PR-AUC is added at the report level — useful for backend
+  comparison even when no operating point is fixed.
 
-1. **From P1**: add `TokenTfIdfBackend` (word-token + light suffix
-   stemmer + sublinear-TF + corpus-fitted IDF, projected into the
-   shared `EMBED_DIM` so it composes with everything else). Lift P1's
-   helpers `_stem`, `fit_token_idf`, `default_token_idf`.
+## Final API surface (delta on `flowwarden/calibration.py`)
 
-2. **From P2**: add `EnsembleBackend` whose `embed(text)` concatenates
-   per-member unit vectors scaled by `sqrt(weight)` so the resulting
-   cosine equals the weighted-average cosine of children — zero
-   changes to call sites. P2's `dim` calculation (sum of children) is
-   correct: cosine only requires equal length between the two vectors
-   being compared, never against the protocol's fixed `EMBED_DIM`.
-   *Caveat from re-reading P2*: I add a runtime assertion in
-   `EnsembleBackend.__post_init__` that all weights are `> 0` and
-   `members` is non-empty, which P2 omitted.
+```python
+@dataclass(frozen=True)
+class ConfidenceInterval:
+    lower: float
+    point: float
+    upper: float
+    level: float
 
-3. **From P3**: add `select_backend(candidates, corpus,
-   target_recall) -> BackendSelection` plus the
-   `--select` CLI flag. Tie-break order
-   `(precision desc, f1 desc, fp asc, threshold desc)` is good — keep
-   it. Extend the registry of named backends to include the two new
-   ones from P1 and P2 so the CLI flag can name them:
-   `token-tfidf`, `ensemble:hashed-ngram+hashed-ngram-idf`.
+def wilson_interval(successes: int, n: int, level: float = 0.95) -> ConfidenceInterval
 
-## Why this composition
+@dataclass(frozen=True)
+class CostModel:
+    fp_cost: float = 1.0
+    fn_cost: float = 1.0
+    def total(self, point: CalibrationPoint) -> float
 
-* P1 alone improves accuracy on word-swap paraphrases but doesn't
-  help operators discover that.
-* P2 alone gives a knob but no candidates to tune over.
-* P3 alone gives a selector with only the two existing
-  hashed-ngram variants — small win.
-* All three together: a selector that can pick between
-  `hashed-ngram`, `hashed-ngram-idf`, `token-tfidf`, and a default
-  `ensemble` of all three, calibrated against the operator's own
-  corpus.
+def min_cost_threshold(
+    corpus, cost, *, backend=None
+) -> tuple[float, CalibrationPoint]
 
-## Test plan (carry forward into L3)
+def pr_auc(report: CalibrationReport) -> float
 
-* Token-stem and unit-norm tests from P1 (test 1, 2).
-* Ensemble algebraic identity from P2 (test 1).
-* Selector tie-break and infeasible-recall tests from P3 (test 1, 3).
-* New end-to-end test: `select_backend` over all four named
-  candidates returns *some* `BackendSelection` whose
-  `point.f1 >= 0.85` on the bundled corpus, and the selected
-  backend.name matches the CLI registry entry it came from.
+@dataclass(frozen=True)
+class StratifiedReport:
+    overall: CalibrationReport
+    by_kind: dict[str, CalibrationReport]
+    def best_per_kind(self) -> dict[str, CalibrationPoint]
+    def to_dict(self) -> dict        # includes per-kind CIs
 
-## Risks resolved by L3
+def stratified_sweep(corpus, *, backend=None) -> StratifiedReport
 
-L3 should commit:
-* Exact suffix list for `_stem` (drop "es" before "s" to avoid double
-  strips; handle len < 4).
-* Exact CLI argument format and JSON schema of `--select`.
-* Default candidate registry entries.
+@dataclass(frozen=True)
+class KindThresholdMap:
+    per_kind: dict[str, float]
+    fallback: float
+    def threshold_for(self, kind: str | None) -> float
+    def to_dict(self) -> dict
 
-## Lineage
+def fit_kind_thresholds(
+    corpus,
+    *,
+    backend=None,
+    target_recall: float = 0.92,
+    cost: CostModel | None = None,    # if given, minimise cost not floor
+) -> KindThresholdMap
+```
 
-* P1 → `TokenTfIdfBackend`, `_stem`, `fit_token_idf`,
-  `default_token_idf`.
-* P2 → `EnsembleBackend` with sqrt-weight concatenation trick.
-* P3 → `BackendSelection` dataclass, `select_backend`, `--select` CLI
-  flag, tie-break order.
+## Open risks (deferred to L3)
+
+1. **Wilson math**: spec the formula with z=1.96 for 0.95 to keep
+   tests deterministic. Source: scipy.stats reference.
+2. **Stratification with empty kinds**: a kind with all
+   `should_recover=False` has undefined recall — `best_for_recall`
+   returns None — `fit_kind_thresholds` falls back to global.
+3. **Bootstrap determinism**: use `random.Random(seed)` not
+   `np.random` to avoid a numpy dependency for calibration.
+4. **PR-AUC ordering**: report points sorted by *threshold ascending*
+   give recall *descending*; trapezoidal AUC must walk recall
+   monotonically — sort by recall before integrating.
+
+## Tests planned
+- Wilson on n=100, p=0.9 ≈ (0.825, 0.945).
+- Stratified sweep returns one sub-report per kind in shipped corpus
+  (≥ 2 kinds).
+- KindThresholdMap.threshold_for(unknown) == fallback.
+- min_cost_threshold with fn_cost ≫ fp_cost picks lowest threshold.
+- pr_auc on perfect separator = 1.0; on inverted = 0 (or low).
+- `fit_kind_thresholds(cost=CostModel(1, 100))` selects looser
+  thresholds than the default recall-floor variant.
+
+Lineage: structure from Proposer 2; CIs from Proposer 1 §"Wilson"; cost &
+PR-AUC from Proposer 3 §"CostModel" / §"pr_auc".

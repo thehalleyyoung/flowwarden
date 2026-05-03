@@ -2,5 +2,5 @@
   "slot": "infer",
   "score": 0.925,
   "passed": true,
-  "details": "pytest=283/283 pass; static.tools=5 flows=6 viols=5; bench.marker_preservation_mean=0.750"
+  "details": "pytest=378/378 pass; static.tools=5 flows=6 viols=5; bench.marker_preservation_mean=0.750"
 }

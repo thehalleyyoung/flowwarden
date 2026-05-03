@@ -1,0 +1,35 @@
+# GitLab CI snippet for flowwarden static dataflow analysis.
+#
+# Drop this in your repo's .gitlab-ci.yml (or `include:` it). Produces:
+#   * `flowwarden.sarif`         — uploaded as a SAST report
+#   * `gl-code-quality.json`     — drives GitLab MR Code Quality widget
+#
+# Variables you can override at the project / pipeline level:
+#   FLOWWARDEN_PATH       directory to analyse (default: .)
+#   FLOWWARDEN_POLICY     path to a .fw policy file (optional)
+#   FLOWWARDEN_BASELINE   path to a baseline JSON (optional)
+#   FLOWWARDEN_MIN_LEVEL  note|warning|error (default: warning)
+
+flowwarden:
+  stage: test
+  image: python:3.11-slim
+  variables:
+    FLOWWARDEN_PATH: "."
+    FLOWWARDEN_MIN_LEVEL: "warning"
+  script:
+    - pip install --upgrade flowwarden
+    - |
+      ARGS="ci scan ${FLOWWARDEN_PATH} --sarif flowwarden.sarif \
+            --min-level ${FLOWWARDEN_MIN_LEVEL} \
+            --gitlab-codequality gl-code-quality.json"
+      if [ -n "${FLOWWARDEN_POLICY:-}" ]; then ARGS="$ARGS --policy ${FLOWWARDEN_POLICY}"; fi
+      if [ -n "${FLOWWARDEN_BASELINE:-}" ]; then ARGS="$ARGS --baseline ${FLOWWARDEN_BASELINE}"; fi
+      flowwarden $ARGS
+  artifacts:
+    when: always
+    reports:
+      sast: flowwarden.sarif
+      codequality: gl-code-quality.json
+    paths:
+      - flowwarden.sarif
+      - gl-code-quality.json

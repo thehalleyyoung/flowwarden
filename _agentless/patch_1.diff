@@ -1,13 +1,11 @@
-diff --git a/flowwarden/regression.py b/flowwarden/regression.py
-index 56ce756..682e86c 100644
---- a/flowwarden/regression.py
-+++ b/flowwarden/regression.py
-@@ -154,6 +154,8 @@ def summarize_run(log: RunLog) -> RunMetrics:
- 
- def summarize_runlog(path: str | Path) -> RunMetrics:
-     """Read a JSONL run-log from disk and summarise it."""
-+    if path is None:
-+        raise ValueError("summarize_runlog: path must not be None")
-     return summarize_run(RunLog.read(path))
- 
- 
+--- a/flowwarden/labels.py
++++ b/flowwarden/labels.py
+@@ -118,7 +118,7 @@ class Lattice:
+     def register(self, label: Label) -> Label:
+         if label.name in self.labels and self.labels[label.name] != label:
+             existing = self.labels[label.name]
+-            if existing.level != label.level:
++            if existing.level != label.level or existing.attrs != label.attrs:
+                 raise ValueError(
+                     f"Label {label.name} already registered at level "
+                     f"{existing.level}; cannot redefine to {label.level}"

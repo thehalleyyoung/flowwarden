@@ -1,15 +1,9 @@
-diff --git a/flowwarden/regression.py b/flowwarden/regression.py
-index 56ce756..53f5a3d 100644
---- a/flowwarden/regression.py
-+++ b/flowwarden/regression.py
-@@ -98,7 +98,9 @@ def summarize_run(log: RunLog) -> RunMetrics:
-         kind = ev.get("event")
-         if kind == "tool_call":
-             n_tool += 1
--            tools.add(ev.get("name", ""))
-+            _tname = ev.get("name") or ""
-+            if _tname:
-+                tools.add(_tname)
-             for ln in ev.get("labels_in") or []:
-                 labels.add(ln)
-             for ln in ev.get("labels_out") or []:
+--- a/flowwarden/labels.py
++++ b/flowwarden/labels.py
+@@ -132,5 +132,5 @@ class Lattice:
+     def least_upper_bound(self, labels: Iterable[Label]) -> Label | None:
+         labels = list(labels)
+         if not labels:
+             return None
+-        return max(labels, key=lambda l: l.level_value)
++        return max(labels, key=lambda l: (l.level_value, l.name))

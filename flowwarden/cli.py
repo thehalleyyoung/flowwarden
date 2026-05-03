@@ -37,6 +37,19 @@ from .regression import (
     to_json as regression_to_json,
     to_markdown as regression_to_markdown,
 )
+from .ci import (
+    ACTION_YML,
+    GITLAB_CI_YML,
+    add_partial_fingerprints,
+    diff_against_baseline,
+    extract_baseline,
+    severity_filter,
+    summarise as ci_summarise,
+    to_gitlab_codequality,
+    to_pr_comment,
+    to_step_summary,
+    to_workflow_commands,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -880,6 +893,151 @@ def cmd_regression(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# ci (m7)
+# ---------------------------------------------------------------------------
+
+
+def _read_json(path: str) -> dict:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _write_json(path: str, obj: dict | list) -> None:
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(obj, indent=2, sort_keys=False), encoding="utf-8")
+
+
+def cmd_ci_scan(args: argparse.Namespace) -> int:
+    """Run static analysis and emit CI-shaped artifacts in one shot."""
+    policy = None
+    if args.policy:
+        try:
+            policy = parse_policy(Path(args.policy).read_text(encoding="utf-8"))
+        except SyntaxError as exc:
+            print(f"ERROR: policy parse failed: {exc}", file=sys.stderr)
+            return 2
+    result = analyse_flows(args.path, policy=policy)
+    sarif = to_sarif(result)
+    sarif = add_partial_fingerprints(sarif)
+    if args.min_level:
+        sarif = severity_filter(sarif, args.min_level)
+
+    baseline = None
+    if args.baseline:
+        bp = Path(args.baseline)
+        if bp.exists():
+            baseline = _read_json(args.baseline)
+            sarif = diff_against_baseline(sarif, baseline, only_new=False)
+
+    if args.sarif:
+        _write_json(args.sarif, sarif)
+
+    if args.gitlab_codequality:
+        _write_json(args.gitlab_codequality, to_gitlab_codequality(sarif))
+
+    if args.pr_comment:
+        Path(args.pr_comment).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.pr_comment).write_text(to_pr_comment(sarif), encoding="utf-8")
+
+    if args.workflow_commands:
+        for line in to_workflow_commands(sarif):
+            print(line)
+
+    if args.step_summary:
+        body = to_step_summary(sarif)
+        sumpath = os.environ.get("GITHUB_STEP_SUMMARY")
+        if sumpath:
+            with open(sumpath, "a", encoding="utf-8") as f:
+                f.write(body)
+        else:
+            sys.stdout.write(body)
+
+    summary = ci_summarise(sarif)
+    if not (args.workflow_commands or args.step_summary):
+        # default human-readable line
+        print(json.dumps(summary, indent=2, sort_keys=True))
+
+    if args.fail_on_new and baseline is not None:
+        if summary["new"] > 0:
+            print(
+                f"flowwarden ci: {summary['new']} new finding(s) over baseline",
+                file=sys.stderr,
+            )
+            return 1
+    if args.fail_on_error and summary["by_level"].get("error", 0) > 0:
+        print(
+            f"flowwarden ci: {summary['by_level']['error']} error-level finding(s)",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+def cmd_ci_baseline(args: argparse.Namespace) -> int:
+    sarif = _read_json(args.sarif)
+    baseline = extract_baseline(sarif)
+    if args.output:
+        _write_json(args.output, baseline)
+    else:
+        print(json.dumps(baseline, indent=2))
+    return 0
+
+
+def cmd_ci_diff(args: argparse.Namespace) -> int:
+    sarif = _read_json(args.sarif)
+    baseline = _read_json(args.baseline) if args.baseline else None
+    diffed = diff_against_baseline(sarif, baseline, only_new=args.only_new)
+    if args.output:
+        _write_json(args.output, diffed)
+    else:
+        print(json.dumps(diffed, indent=2))
+    summary = ci_summarise(diffed)
+    if args.fail_on_new and summary["new"] > 0:
+        print(
+            f"flowwarden ci diff: {summary['new']} new finding(s)",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+def cmd_ci_pr_comment(args: argparse.Namespace) -> int:
+    sarif = _read_json(args.sarif)
+    body = to_pr_comment(sarif)
+    if args.output:
+        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.output).write_text(body, encoding="utf-8")
+    else:
+        sys.stdout.write(body)
+    return 0
+
+
+def cmd_ci_gitlab_codequality(args: argparse.Namespace) -> int:
+    sarif = _read_json(args.sarif)
+    issues = to_gitlab_codequality(sarif)
+    if args.output:
+        _write_json(args.output, issues)
+    else:
+        print(json.dumps(issues, indent=2))
+    return 0
+
+
+def cmd_ci_print_template(args: argparse.Namespace) -> int:
+    if args.kind == "github-action":
+        body = ACTION_YML
+    elif args.kind == "gitlab-ci":
+        body = GITLAB_CI_YML
+    else:  # pragma: no cover  (argparse choices)
+        raise ValueError(args.kind)
+    if args.output:
+        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.output).write_text(body, encoding="utf-8")
+    else:
+        sys.stdout.write(body)
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
@@ -1073,6 +1231,75 @@ def main(argv: list[str] | None = None) -> int:
     rg.add_argument("--fail-on-regression", action="store_true",
                     help="exit 1 if a regression-class alert fires")
     rg.set_defaults(fn=cmd_regression)
+
+    # -----------------------------------------------------------------
+    # ci  (m7 — GitHub / GitLab integration)
+    # -----------------------------------------------------------------
+    ci = sub.add_parser("ci", help="CI integration (SARIF baseline/diff, "
+                                    "PR comment, workflow templates)")
+    ci_sub = ci.add_subparsers(dest="ccmd", required=True)
+
+    cs2 = ci_sub.add_parser("scan",
+                            help="run static analysis and emit CI artifacts")
+    cs2.add_argument("path")
+    cs2.add_argument("--policy", default=None)
+    cs2.add_argument("--sarif", default=None,
+                     help="write SARIF (with fingerprints) to this path")
+    cs2.add_argument("--baseline", default=None,
+                     help="JSON baseline to diff against")
+    cs2.add_argument("--min-level",
+                     choices=["note", "warning", "error"], default=None,
+                     help="drop results below this severity")
+    cs2.add_argument("--workflow-commands", action="store_true",
+                     help="print GitHub Actions ::error/::warning lines")
+    cs2.add_argument("--step-summary", action="store_true",
+                     help="append markdown to $GITHUB_STEP_SUMMARY (or stdout)")
+    cs2.add_argument("--pr-comment", default=None,
+                     help="write PR-comment markdown body to this path")
+    cs2.add_argument("--gitlab-codequality", default=None,
+                     help="write GitLab Code Quality JSON to this path")
+    cs2.add_argument("--fail-on-new", action="store_true", default=True,
+                     help="exit 1 if any *new* (non-baseline) findings appear")
+    cs2.add_argument("--no-fail-on-new", action="store_false",
+                     dest="fail_on_new")
+    cs2.add_argument("--fail-on-error", action="store_true",
+                     help="exit 1 if any error-level findings exist")
+    cs2.set_defaults(fn=cmd_ci_scan)
+
+    cb = ci_sub.add_parser("baseline",
+                           help="build a baseline JSON from an existing SARIF")
+    cb.add_argument("--sarif", required=True)
+    cb.add_argument("--output", default=None)
+    cb.set_defaults(fn=cmd_ci_baseline)
+
+    cd = ci_sub.add_parser("diff",
+                           help="annotate SARIF results with baselineState")
+    cd.add_argument("--sarif", required=True)
+    cd.add_argument("--baseline", default=None)
+    cd.add_argument("--only-new", action="store_true",
+                    help="drop results found in the baseline")
+    cd.add_argument("--output", default=None)
+    cd.add_argument("--fail-on-new", action="store_true",
+                    help="exit 1 if any new (non-baseline) findings exist")
+    cd.set_defaults(fn=cmd_ci_diff)
+
+    cp = ci_sub.add_parser("pr-comment",
+                           help="render SARIF as PR-comment markdown")
+    cp.add_argument("--sarif", required=True)
+    cp.add_argument("--output", default=None)
+    cp.set_defaults(fn=cmd_ci_pr_comment)
+
+    cq = ci_sub.add_parser("gitlab-codequality",
+                           help="convert SARIF to GitLab Code Quality JSON")
+    cq.add_argument("--sarif", required=True)
+    cq.add_argument("--output", default=None)
+    cq.set_defaults(fn=cmd_ci_gitlab_codequality)
+
+    cpt = ci_sub.add_parser("print-template",
+                            help="print bundled GitHub Action / GitLab CI yml")
+    cpt.add_argument("kind", choices=["github-action", "gitlab-ci"])
+    cpt.add_argument("--output", default=None)
+    cpt.set_defaults(fn=cmd_ci_print_template)
 
     args = p.parse_args(argv)
     return args.fn(args)

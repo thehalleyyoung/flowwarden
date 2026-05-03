@@ -1,0 +1,68 @@
+name: 'flowwarden'
+description: >
+  Run flowwarden static dataflow analysis on an LLM-agent codebase,
+  upload SARIF, and post a sticky PR comment with new findings only.
+author: 'flowwarden'
+branding:
+  icon: 'shield'
+  color: 'purple'
+inputs:
+  path:
+    description: 'Directory to analyse (default: current dir).'
+    required: false
+    default: '.'
+  policy:
+    description: 'Path to a flowwarden policy (.fw) file.'
+    required: false
+    default: ''
+  baseline:
+    description: 'Path to an existing baseline JSON; new findings only.'
+    required: false
+    default: ''
+  min-level:
+    description: 'Minimum severity (note|warning|error) to report.'
+    required: false
+    default: 'warning'
+  fail-on-new:
+    description: 'Fail the job if any *new* (non-baseline) findings appear.'
+    required: false
+    default: 'true'
+  sarif-output:
+    description: 'Path to write SARIF.'
+    required: false
+    default: 'flowwarden.sarif'
+  python-version:
+    description: 'Python version to install before running flowwarden.'
+    required: false
+    default: '3.11'
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install flowwarden
+      shell: bash
+      run: pip install --upgrade flowwarden
+    - name: Run flowwarden ci scan
+      shell: bash
+      run: |
+        ARGS=( ci scan "${{ inputs.path }}" --sarif "${{ inputs.sarif-output }}" \
+               --min-level "${{ inputs.min-level }}" --workflow-commands \
+               --step-summary )
+        if [ -n "${{ inputs.policy }}" ]; then
+          ARGS+=( --policy "${{ inputs.policy }}" )
+        fi
+        if [ -n "${{ inputs.baseline }}" ]; then
+          ARGS+=( --baseline "${{ inputs.baseline }}" )
+        fi
+        if [ "${{ inputs.fail-on-new }}" != "true" ]; then
+          ARGS+=( --no-fail-on-new )
+        fi
+        flowwarden "${ARGS[@]}"
+    - name: Upload SARIF to GitHub Code Scanning
+      if: always()
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.sarif-output }}

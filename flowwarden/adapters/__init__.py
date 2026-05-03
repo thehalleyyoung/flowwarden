@@ -49,6 +49,13 @@ from .mcp import (
     wrap_mcp_server,
     wrap_mcp_tool,
 )
+from .llm import (
+    LLMShim,
+    wrap_openai_llm,
+    wrap_anthropic_llm,
+    wrap_bedrock_llm,
+    wrap_vllm_llm,
+)
 
 __all__ = [
     "OpenAIToolBinding",
@@ -61,4 +68,9 @@ __all__ = [
     "MCPToolBinding",
     "wrap_mcp_server",
     "wrap_mcp_tool",
+    "LLMShim",
+    "wrap_openai_llm",
+    "wrap_anthropic_llm",
+    "wrap_bedrock_llm",
+    "wrap_vllm_llm",
 ]

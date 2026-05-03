@@ -39,6 +39,16 @@ from .calibration import (
     sweep as calibrate_sweep,
     recommend_threshold,
     load_corpus as load_calibration_corpus,
+    ConfidenceInterval,
+    wilson_interval,
+    point_with_ci,
+    CostModel,
+    min_cost_threshold,
+    pr_auc,
+    StratifiedReport,
+    stratified_sweep,
+    KindThresholdMap,
+    fit_kind_thresholds,
 )
 from .visualize import (
     to_dot,
@@ -59,6 +69,11 @@ from .adapters import (
     MCPToolBinding,
     wrap_mcp_server,
     wrap_mcp_tool,
+    LLMShim,
+    wrap_openai_llm,
+    wrap_anthropic_llm,
+    wrap_bedrock_llm,
+    wrap_vllm_llm,
 )
 from .regression import (
     RunMetrics,
@@ -144,6 +159,16 @@ __all__ = [
     "calibrate_sweep",
     "recommend_threshold",
     "load_calibration_corpus",
+    "ConfidenceInterval",
+    "wilson_interval",
+    "point_with_ci",
+    "CostModel",
+    "min_cost_threshold",
+    "pr_auc",
+    "StratifiedReport",
+    "stratified_sweep",
+    "KindThresholdMap",
+    "fit_kind_thresholds",
     "starter_policy_path",
     "load_starter_policy",
     "LLMTrace",
@@ -180,6 +205,11 @@ __all__ = [
     "MCPToolBinding",
     "wrap_mcp_server",
     "wrap_mcp_tool",
+    "LLMShim",
+    "wrap_openai_llm",
+    "wrap_anthropic_llm",
+    "wrap_bedrock_llm",
+    "wrap_vllm_llm",
 ]
 
 __version__ = "0.0.1"

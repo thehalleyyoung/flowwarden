@@ -1,64 +1,58 @@
-# Proposer 1 — `TokenTfIdfBackend` for the embedding module
+# Proposer 1 — Statistical rigor framing
 
-## Framing
+## Target module
+`flowwarden/calibration.py`.
 
-The current default backend `HashedNGramBackend` (in
-`flowwarden/embedding.py`) is a *character-level* hashed feature
-extractor. Character n-grams are robust to inflection but lose a lot
-of signal on paraphrases that swap whole words while keeping
-information units intact (e.g. "rotated" → "we rotated"). On the
-bundled benchmark corpus the IDF-weighted variant already helps, but
-the lexical channel is still character-only.
+## Problem
+The current sweep returns point estimates only. An operator picking a
+threshold from a 200-row corpus has no idea whether the chosen
+operating point is meaningful or noise. There is no way to:
 
-Add a **complementary token-level TF-IDF backend** — the canonical
-information-retrieval embedding — and wire it through every existing
-extension point so calibration, recovery, and chunking treat it like
-any other backend.
+1. Report a confidence interval on precision/recall at the picked
+   threshold.
+2. Detect when the corpus is too small to discriminate two backends.
+3. Compare two `BackendSelection`s as "significantly different".
 
-## Concrete deliverable
+## Proposed surface
 
-New class `TokenTfIdfBackend` in `flowwarden/embedding.py`:
+Add to `flowwarden/calibration.py`:
 
-* tokeniser: `_WORD_RE` (already exists) plus stems `_stem(tok)` —
-  strip a small fixed set of suffixes (`s`, `es`, `ed`, `ing`) so that
-  "rotates", "rotated", "rotating" land in the same bucket.
-* per-document TF: sublinear `1 + log(count)` (standard scikit-learn
-  default; suppresses common-word dominance without zeroing them).
-* corpus IDF: reuse `fit_idf` shape but key on `(stem)` strings rather
-  than hash bucket indices, then project into the same `EMBED_DIM`
-  via the existing `_hash_index` so the vector lives in the same
-  geometry as `HashedNGramBackend` (callers can mix them).
-* `default_threshold = 0.50` — token vectors are sparser than
-  char-ngrams so cosines on true paraphrases peak higher; calibration
-  will refine this.
-* `name = "token-tfidf"`, `dim = EMBED_DIM`.
+```python
+@dataclass(frozen=True)
+class ConfidenceInterval:
+    lower: float
+    point: float
+    upper: float
+    level: float  # e.g. 0.95
 
-Public helpers:
+def wilson_interval(successes: int, n: int, level: float = 0.95) -> ConfidenceInterval:
+    """Wilson score interval for a binomial proportion."""
 
-* `fit_token_idf(documents) -> dict[str, float]` — analogue of
-  `fit_idf`.
-* `default_token_idf() -> dict[str, float]` — lazily fit over
-  `benchmarks/semantic-propagation/corpus.jsonl`, cached via
-  `lru_cache(1)`.
+def point_with_ci(point: CalibrationPoint, level: float = 0.95) -> dict:
+    """Return precision / recall / F1 with Wilson 95% CIs as dict."""
 
-## Tests (`tests/test_token_backend.py`)
+def bootstrap_threshold(
+    corpus: Iterable[dict],
+    *,
+    backend: EmbeddingBackend | None = None,
+    target_recall: float = 0.92,
+    n_resamples: int = 200,
+    rng_seed: int = 0,
+) -> ConfidenceInterval:
+    """Bootstrap a CI for the recommended threshold by resampling rows."""
+```
 
-1. **Stemming sanity**: `_stem("rotated") == _stem("rotating") ==
-   "rotat"`.
-2. **Round-trip**: `TokenTfIdfBackend().embed("hello world")` returns
-   a 256-tuple, unit-norm (within 1e-6).
-3. **Beats char-ngram on a paraphrase**: for a hand-picked corpus row
-   (case-002 from the bundled corpus), the cosine between
-   tool_output and rewrite under `TokenTfIdfBackend` is ≥ the cosine
-   under `HashedNGramBackend()`.
-4. **Calibration integration**: `sweep(load_corpus(),
-   backend=TokenTfIdfBackend())` returns a `CalibrationReport` whose
-   `best_f1.f1 >= 0.85` on the bundled corpus.
-5. **Recovery integration**: `embedding_label_recovery(text, sc,
-   backend=TokenTfIdfBackend(), threshold=0.40)` returns at least one
-   `MarkerSpan` for an obvious paraphrase.
+Rationale: Wilson over Wald — narrow corpora produce tp+fp small, and
+Wald collapses to (0,1) or worse goes negative. Bootstrap over
+threshold uses deterministic seed for reproducibility.
 
-## Out of scope
+## Tests
+- Wilson interval on n=100, p=0.9 ≈ (0.825, 0.945). Pin to
+  ±0.01 tolerance.
+- Bootstrap CI on the shipped corpus narrows as `n_resamples` grows.
+- `point_with_ci(p)` returns dict with `recall_ci` keys etc.
 
-No CLI changes, no calibration API changes — just add the backend
-class and let it slot into the existing `EmbeddingBackend` Protocol.
+## Why this framing
+Calibration is fundamentally a statistics problem. Adding confidence
+intervals turns the existing point-estimate API into one that
+operators can actually trust at the boundary of the corpus size.

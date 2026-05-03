@@ -19,7 +19,7 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Mapping
 
 from .embedding import (
     EmbeddingBackend,
@@ -391,4 +391,308 @@ __all__ = [
     "BackendSelection",
     "select_backend",
     "default_backend_registry",
+    # v3 additions (MoA L3)
+    "ConfidenceInterval",
+    "wilson_interval",
+    "point_with_ci",
+    "CostModel",
+    "min_cost_threshold",
+    "pr_auc",
+    "StratifiedReport",
+    "stratified_sweep",
+    "KindThresholdMap",
+    "fit_kind_thresholds",
 ]
+
+
+# ---------------------------------------------------------------------------
+# v3 — Wilson CI, cost model, PR-AUC, stratified / per-kind calibration
+# (MoA round: L1-P1 CIs, L1-P2 stratification, L1-P3 cost; integrated L2/L3)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ConfidenceInterval:
+    """Wilson-score interval for a binomial proportion."""
+
+    lower: float
+    point: float
+    upper: float
+    level: float
+
+    def to_dict(self) -> dict:
+        return {
+            "lower": round(self.lower, 4),
+            "point": round(self.point, 4),
+            "upper": round(self.upper, 4),
+            "level": self.level,
+        }
+
+
+# z-scores for common confidence levels (two-sided). Hardcoded so the
+# module stays stdlib-only — see L3 §"Wilson formula" for derivation.
+_Z_TABLE: dict[float, float] = {
+    0.90: 1.6448536269514722,
+    0.95: 1.959963984540054,
+    0.99: 2.5758293035489004,
+}
+
+
+def _z_for(level: float) -> float:
+    if level in _Z_TABLE:
+        return _Z_TABLE[level]
+    if not 0.0 < level < 1.0:
+        raise ValueError(f"level must be in (0,1), got {level}")
+    # Inverse-erf via Newton on erf — stdlib has math.erf only. Fall
+    # back to nearest tabled level rather than ship a numerical solver.
+    nearest = min(_Z_TABLE, key=lambda L: abs(L - level))
+    return _Z_TABLE[nearest]
+
+
+def wilson_interval(
+    successes: int, n: int, level: float = 0.95
+) -> ConfidenceInterval:
+    """Wilson score interval for ``successes / n`` at confidence ``level``.
+
+    Returns a degenerate ``(0, 0, 1)`` for ``n == 0``.
+    """
+    if successes < 0 or n < 0 or successes > n:
+        raise ValueError(
+            f"need 0 <= successes <= n, got successes={successes}, n={n}"
+        )
+    if n == 0:
+        return ConfidenceInterval(0.0, 0.0, 1.0, level)
+    z = _z_for(level)
+    p_hat = successes / n
+    denom = 1.0 + (z * z) / n
+    center = (p_hat + (z * z) / (2 * n)) / denom
+    half = (
+        z * math.sqrt((p_hat * (1.0 - p_hat) + (z * z) / (4 * n)) / n) / denom
+    )
+    return ConfidenceInterval(
+        lower=max(0.0, center - half),
+        point=p_hat,
+        upper=min(1.0, center + half),
+        level=level,
+    )
+
+
+def point_with_ci(point: CalibrationPoint, level: float = 0.95) -> dict:
+    """``point.to_dict()`` with Wilson CIs added for precision and recall."""
+    base = point.to_dict()
+    pos = point.tp + point.fn
+    pred_pos = point.tp + point.fp
+    base["recall_ci"] = wilson_interval(point.tp, pos, level).to_dict()
+    base["precision_ci"] = wilson_interval(point.tp, pred_pos, level).to_dict()
+    return base
+
+
+@dataclass(frozen=True)
+class CostModel:
+    """Asymmetric FP/FN cost for decision-theoretic threshold selection.
+
+    A regulated agent typically has ``fn_cost`` >> ``fp_cost``: a missed
+    label-recovery means a tainted span flows through an LLM rewrite
+    untracked. A developer-loop agent inverts the ratio: false
+    over-recovery halts the agent on benign output.
+    """
+
+    fp_cost: float = 1.0
+    fn_cost: float = 1.0
+
+    def total(self, point: CalibrationPoint) -> float:
+        return point.fp * self.fp_cost + point.fn * self.fn_cost
+
+    def to_dict(self) -> dict:
+        return {"fp_cost": self.fp_cost, "fn_cost": self.fn_cost}
+
+
+def min_cost_threshold(
+    corpus: Iterable[dict],
+    cost: CostModel,
+    *,
+    backend: EmbeddingBackend | None = None,
+) -> tuple[float, CalibrationPoint]:
+    """Threshold minimising weighted FP/FN cost. Ties → lower threshold."""
+    rep = sweep(corpus, backend=backend)
+    if not rep.points:
+        raise ValueError("empty calibration report — no candidate thresholds")
+    best = min(rep.points, key=lambda p: (cost.total(p), p.threshold))
+    return best.threshold, best
+
+
+def pr_auc(report: CalibrationReport) -> float:
+    """Trapezoidal precision-recall AUC over a calibration report.
+
+    Points are deduped on recall (keep max precision per recall) and
+    sorted by recall ascending so the integral walks PR space
+    monotonically.
+    """
+    if not report.points:
+        return 0.0
+    by_recall: dict[float, float] = {}
+    for pt in report.points:
+        r = round(pt.recall, 6)
+        prev = by_recall.get(r)
+        if prev is None or pt.precision > prev:
+            by_recall[r] = pt.precision
+    pairs = sorted(by_recall.items())  # (recall asc, precision)
+    if len(pairs) == 1:
+        r, p = pairs[0]
+        return r * p  # degenerate: width-0 trapezoid → just the point
+    auc = 0.0
+    for (r0, p0), (r1, p1) in zip(pairs, pairs[1:]):
+        auc += (r1 - r0) * (p0 + p1) / 2.0
+    return auc
+
+
+@dataclass(frozen=True)
+class StratifiedReport:
+    """A global :class:`CalibrationReport` plus one per ``kind``.
+
+    All sub-reports share the same candidate threshold grid (the union
+    of observed similarities across the *whole* corpus) so per-kind
+    confusion-matrix counts at any threshold sum to the overall row.
+    """
+
+    overall: CalibrationReport
+    by_kind: Mapping[str, CalibrationReport]
+
+    @property
+    def n_kinds(self) -> int:
+        return len(self.by_kind)
+
+    def best_per_kind(self) -> dict[str, CalibrationPoint]:
+        """Best-F1 point inside each kind that has at least one positive
+        example (kinds with all-negative gold are omitted — F1 is
+        undefined when ``tp + fn == 0`` and ``tp + fp == 0``)."""
+        out: dict[str, CalibrationPoint] = {}
+        for k, rep in self.by_kind.items():
+            if not rep.points:
+                continue
+            has_positives = any(p.tp + p.fn > 0 for p in rep.points)
+            if not has_positives:
+                continue
+            out[k] = rep.best_f1
+        return out
+
+    def to_dict(self) -> dict:
+        return {
+            "overall": self.overall.to_dict(),
+            "by_kind": {k: v.to_dict() for k, v in self.by_kind.items()},
+            "n_kinds": self.n_kinds,
+        }
+
+
+def stratified_sweep(
+    corpus: Iterable[dict],
+    *,
+    backend: EmbeddingBackend | None = None,
+) -> StratifiedReport:
+    """Run :func:`sweep` globally and per ``kind`` on a shared grid."""
+    bk = backend if backend is not None else get_default_backend()
+    rows = list(corpus)
+    scores = [_score_row(r, bk) for r in rows]
+    grid = _candidate_thresholds(scores)
+
+    def _build(filtered: list[_RowScore]) -> CalibrationReport:
+        thr_list = sorted(set(round(t, 6) for t in grid))
+        points: list[CalibrationPoint] = []
+        for thr in thr_list:
+            tp = fp = fn = tn = 0
+            for s in filtered:
+                recovered = s.max_similarity >= thr
+                if s.should_recover and recovered:
+                    tp += 1
+                elif s.should_recover and not recovered:
+                    fn += 1
+                elif not s.should_recover and recovered:
+                    fp += 1
+                else:
+                    tn += 1
+            points.append(
+                CalibrationPoint(threshold=thr, tp=tp, fp=fp, fn=fn, tn=tn)
+            )
+        return CalibrationReport(
+            backend_name=getattr(bk, "name", bk.__class__.__name__),
+            points=tuple(points),
+            n_rows=len(filtered),
+        )
+
+    overall = _build(scores)
+    by_kind: dict[str, CalibrationReport] = {}
+    kinds = sorted({s.kind for s in scores})
+    for k in kinds:
+        sub = [s for s in scores if s.kind == k]
+        by_kind[k] = _build(sub)
+    return StratifiedReport(overall=overall, by_kind=by_kind)
+
+
+@dataclass(frozen=True)
+class KindThresholdMap:
+    """Per-kind threshold table with a global fallback.
+
+    The runtime consults this when the LLM rewrite is annotated with a
+    ``kind`` (paraphrase / summarise / translate / format_convert).
+    Unknown kinds fall through to ``fallback``.
+    """
+
+    per_kind: Mapping[str, float]
+    fallback: float
+
+    def threshold_for(self, kind: str | None) -> float:
+        if kind is None:
+            return self.fallback
+        return self.per_kind.get(kind, self.fallback)
+
+    def to_dict(self) -> dict:
+        return {
+            "per_kind": {k: round(v, 6) for k, v in self.per_kind.items()},
+            "fallback": round(self.fallback, 6),
+        }
+
+
+def fit_kind_thresholds(
+    corpus: Iterable[dict],
+    *,
+    backend: EmbeddingBackend | None = None,
+    target_recall: float = 0.92,
+    cost: CostModel | None = None,
+) -> KindThresholdMap:
+    """Recommend a threshold per kind plus a global fallback.
+
+    With ``cost`` provided, per-kind selection minimises weighted
+    FP/FN cost (Proposer 3 framing). Without it, the recall-floor
+    rule of :func:`recommend_threshold` is used per kind.
+
+    Kinds with zero positive examples (where the rule is undefined)
+    are omitted from ``per_kind``; callers fall through to
+    ``fallback`` via :meth:`KindThresholdMap.threshold_for`.
+    """
+    if not 0.0 <= target_recall <= 1.0:
+        raise ValueError(f"target_recall must be in [0,1], got {target_recall}")
+    rows = list(corpus)
+    strat = stratified_sweep(rows, backend=backend)
+
+    def _pick(rep: CalibrationReport) -> float | None:
+        if not rep.points:
+            return None
+        if cost is not None:
+            best = min(rep.points, key=lambda p: (cost.total(p), p.threshold))
+            return best.threshold
+        pt = rep.best_for_recall(target_recall)
+        return None if pt is None else pt.threshold
+
+    fallback = _pick(strat.overall)
+    if fallback is None:
+        # Truly degenerate corpus — no positives, no cost guidance.
+        fallback = 0.0
+    per_kind: dict[str, float] = {}
+    for k, rep in strat.by_kind.items():
+        has_positives = any(p.tp + p.fn > 0 for p in rep.points)
+        if not has_positives:
+            continue
+        thr = _pick(rep)
+        if thr is not None:
+            per_kind[k] = thr
+    return KindThresholdMap(per_kind=per_kind, fallback=fallback)

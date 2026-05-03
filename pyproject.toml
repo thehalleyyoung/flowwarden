@@ -13,7 +13,7 @@ dependencies = []
 include = ["flowwarden*"]
 
 [tool.setuptools.package-data]
-flowwarden = ["policies/*.fw"]
+flowwarden = ["policies/*.fw", "ci/templates/*.yml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

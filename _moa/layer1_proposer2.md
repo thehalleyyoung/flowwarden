@@ -1,68 +1,67 @@
-# Proposer 2 — `EnsembleBackend` over multiple embedding backends
+# Proposer 2 — Per-kind / stratified analysis framing
 
-## Framing
+## Target module
+`flowwarden/calibration.py`.
 
-Different embedding families fail on different paraphrase shapes:
+## Problem
+The corpus contains rows tagged with `kind` (e.g. `paraphrase`,
+`summarise`, `translate`). The current `sweep()` collapses them all
+into one PR curve. An operator who deploys flowwarden to an agent
+that mostly *summarises* tool outputs cannot tell:
 
-* `HashedNGramBackend` — strong on lexical overlap, weak on
-  word-replacement paraphrases.
-* (Hypothetical) token-level backend — strong on word swaps with
-  shared stems, weak on heavy reorderings of common words.
+1. What the per-kind precision/recall is at the picked threshold.
+2. Whether one kind is dragging the overall F1 down.
+3. Whether the threshold should be a *function of kind*.
 
-Instead of forcing the operator to pick *one* backend, add an
-`EnsembleBackend` that **linearly combines the cosines of N child
-backends** with caller-supplied weights. This is a structural change:
-the ensemble adapts to whatever backends are available now and
-later.
+The `_RowScore.kind` field is already populated but never consumed.
 
-## Concrete deliverable
-
-New class `EnsembleBackend(EmbeddingBackend)` in
-`flowwarden/embedding.py`:
+## Proposed surface
 
 ```python
-@dataclass
-class EnsembleBackend:
-    members: tuple[tuple[EmbeddingBackend, float], ...]   # (backend, weight)
-    name: str = "ensemble"
-    dim: int = EMBED_DIM
-    default_threshold: float = 0.40
+@dataclass(frozen=True)
+class StratifiedReport:
+    overall: CalibrationReport
+    by_kind: dict[str, CalibrationReport]   # kind -> sub-report
+    n_kinds: int
 
-    def embed(self, text: str) -> tuple[float, ...]:
-        # Concatenate per-member unit vectors scaled by sqrt(weight),
-        # then renormalise. cosine(ens(a), ens(b)) =
-        # sum_i w_i * cosine(b_i(a), b_i(b)) / sum_i w_i.
-        ...
+    def best_per_kind(self) -> dict[str, CalibrationPoint]:
+        """Best F1 point inside each kind."""
+
+def stratified_sweep(
+    corpus: Iterable[dict],
+    *,
+    backend: EmbeddingBackend | None = None,
+) -> StratifiedReport:
+    """Run sweep() globally AND per kind, sharing a common candidate
+    threshold grid so the per-kind points are comparable."""
+
+@dataclass(frozen=True)
+class KindThresholdMap:
+    """Threshold per kind + a fallback for unknown kinds."""
+    per_kind: dict[str, float]
+    fallback: float
+
+    def threshold_for(self, kind: str | None) -> float: ...
+
+def fit_kind_thresholds(
+    corpus: Iterable[dict],
+    *,
+    backend: EmbeddingBackend | None = None,
+    target_recall: float = 0.92,
+) -> KindThresholdMap:
+    """Per-kind recommend_threshold; fallback = global recommendation."""
 ```
 
-Why this trick: cosine over the concatenation of two unit vectors
-scaled by `sqrt(w_i)` equals the weighted average cosine, so we get
-the full convex combination *without* changing the call signature
-(`embed -> tuple[float, ...]`). All existing call sites
-(`embedding_label_recovery`, `hits`, `sweep`, `_score_row`) keep
-working because they only call `cosine(embed(a), embed(b))`.
+## Tests
+- Stratified sweep: `report.by_kind.keys()` matches distinct kinds.
+- `stratified_sweep` per-kind PR is consistent — sum of per-kind
+  TP equals overall TP at any common threshold.
+- `fit_kind_thresholds` always returns a fallback even if a kind has
+  zero positive examples (skips kind with `should_recover` all False).
 
-The ensemble's `dim` becomes `sum(m.dim for m, _ in members)` — small
-break of the "256-everywhere" invariant, but the only constraint
-callers have is "two vectors are equal-length", which holds.
-
-## Tests (`tests/test_ensemble_backend.py`)
-
-1. **Algebraic identity**: with two identical members at weight 1.0,
-   `cosine(ens.embed(a), ens.embed(b))` ≈ `cosine(child.embed(a),
-   child.embed(b))` (within 1e-6).
-2. **Weight monotonicity**: an ensemble with `[(A, 0.9), (B, 0.1)]`
-   produces a cosine closer to A's cosine than to B's on a
-   case-by-case test.
-3. **Calibration integration**: `sweep(load_corpus(),
-   backend=EnsembleBackend(((HashedNGramBackend(), 1.0),
-   (HashedNGramBackend(idf=default_idf_weights()), 1.0))))` returns a
-   `CalibrationReport` whose `best_f1.f1` ≥ either child alone.
-4. **Recovery smoke test**: ensemble flows through
-   `embedding_label_recovery` with no exceptions.
-
-## Out of scope
-
-No new individual backends in this proposer — ensemble is the
-contribution. The benchmark in test 3 uses the existing IDF and
-non-IDF hashed-ngram backends as the two members.
+## Why this framing
+The per-kind dimension is structural: paraphrase is intrinsically
+easier than translation. A single global threshold over-shoots one
+and under-shoots the other. This is the highest-leverage extension
+because it directly informs runtime behaviour (the runtime can pick a
+threshold per call given the LLM's declared rewrite kind).

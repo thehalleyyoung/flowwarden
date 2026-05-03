@@ -1,46 +1,58 @@
 [
   {
-    "rule_number": 2,
-    "rule_title": "One coherent thematic improvement per round (no unrelated bundling)",
+    "rule_number": 3,
+    "rule_title": "Tests come with features (Rule 3) / TEST-FORGE round (Rule 3b)",
     "severity": "advisory",
-    "message": "The commit's production-code changes are coherent (semantic-prop v3: TokenTfIdfBackend, EnsembleBackend, select_backend + CLI flag) and shipped with a proper test file (tests/test_embedding_extensions.py, +205 LOC). No scope-bundling violation detected; flagged advisory only to confirm the round's theme is singular.",
+    "message": "This commit is a TEST-FORGE round (commit subject 'kitchensink r0023 test_forge') — production code was correctly held read-only. All assertions added are tighter numeric-threshold bounds on existing tests (test_labels.py, test_policy_dsl_v1.py, test_ed25519_signature_chain.py, test_adapters_e2e.py, test_embedding_extensions.py). No anti-test smells (xfail/skip on happy paths, MagicMock in e2e) were introduced. Compliant with Rule 3b's 'tests change, prod code is read-only' default mode.",
     "evidence": [
-      "flowwarden/embedding.py: + TokenTfIdfBackend, EnsembleBackend, fit_token_idf, default_token_idf",
-      "flowwarden/calibration.py: + BackendSelection, select_backend, default_backend_registry",
-      "flowwarden/cli.py: + --select flag on calibrate-semantic",
-      "tests/test_embedding_extensions.py: new file covering all four additions"
+      "git log --oneline -1 HEAD: '4d5a412 kitchensink r0023 test_forge'",
+      "git diff HEAD~1 HEAD --stat: only tests/, _audit/, _critic/, GROUNDING.md, .kitchensink/dossier.md, meta/run_obligations.md and (preexisting tracked) __pycache__/*.pyc — no flowwarden/*.py source changes",
+      "tests/test_labels.py +76 lines: numeric density bounds (`assert abs(density - 0.625) < 1e-9`)",
+      "tests/test_ed25519_signature_chain.py +82 lines: chain-length / sig-byte / Hamming-distance bounds (`assert diff_bits >= 32`)"
     ]
   },
   {
     "rule_number": 3,
-    "rule_title": "Tests come with features (and 3a: end-to-end fixture testing)",
+    "rule_title": "End-to-end fixture testing is mandatory (Rule 3a)",
     "severity": "advisory",
-    "message": "Feature additions are accompanied by tests, and the new tests use the real bundled corpus (load_corpus()) rather than mocks or synthetic toy inputs — satisfying rule 3a's e2e-fixture requirement. Numeric thresholds are asserted (F1 floor 0.85 over the bundled corpus). No xfail/skip/MagicMock found.",
+    "message": "No new e2e fixture-driven test was added this round. Rule 3a says 'at least one test per round must exercise the full user-facing pipeline with a REAL fixture'. The existing test_adapters_e2e.py::test_mcp_adapter_full_pipeline was strengthened with numeric assertions, which arguably satisfies the spirit (real MCP transport, real policy enforcement, real provenance graph), and the round is explicitly TEST-FORGE (Rule 3b) which is harder-tests-not-new-features. Flag this as advisory: in the next CODE-FORGE round, ensure a freshly-authored e2e test ships against a tests/fixtures/ artifact (e.g., a real MCP server transcript or sample attestation chain), since flowwarden's tests/fixtures/ surface remains thin for a SaaS-shaped repo.",
     "evidence": [
-      "tests/test_embedding_extensions.py:150 corpus = load_corpus()",
-      "tests/test_embedding_extensions.py:174 # F1 of best selection on bundled corpus should clear 0.85",
-      "grep -n 'MagicMock\\|xfail' tests/test_embedding_extensions.py -> no matches"
+      "git diff HEAD~1 HEAD --stat: no new files under tests/fixtures/",
+      "tests/test_adapters_e2e.py existing test extended with `assert len(client.calls) == 1`, `assert len(bindings) == 2`, `forbidden[0].name == 'send_email'` — strengthens an existing e2e but does not add a fresh fixture",
+      "Rule 3a quote: 'If tests/fixtures/ is empty in your target repo, CREATE the smallest viable real fixture this round'"
+    ]
+  },
+  {
+    "rule_number": 2,
+    "rule_title": "ONE coherent thematic improvement per round (Rule 2)",
+    "severity": "advisory",
+    "message": "The round's theme is consistent — every test addition is the same shape: replace vacuous existence checks with numeric-threshold bounds (counts, byte lengths, density ratios, Hamming distance, F1 identity). Five files touched but all under a single coherent 'tighten assertions' umbrella, which Rule 2 explicitly permits ('a single coherent expansion may span many files'). No unrelated bundled fixes detected. Compliant.",
+    "evidence": [
+      "tests/test_labels.py: density bound 0.625 ± 1e-9; LUB monotonicity",
+      "tests/test_policy_dsl_v1.py: 30-rule round-trip byte-stable JSON",
+      "tests/test_ed25519_signature_chain.py: 8-signer chain, 64-byte sig length, deterministic-sig avalanche",
+      "tests/test_embedding_extensions.py: F1 = 2PR/(P+R) identity, IDF ratio ≥ 1.5x",
+      "tests/test_adapters_e2e.py: exact transport-call count, exact forbidden-node count"
     ]
   },
   {
     "rule_number": 0,
-    "rule_title": "Repository hygiene — committed build artifacts",
-    "severity": "warning",
-    "message": "The commit re-modifies tracked __pycache__/*.pyc bytecode files (10+ binary blobs). .gitignore already lists __pycache__/ and *.py[cod], meaning these files were committed historically and continue to be re-committed on every round, polluting diffs and inflating LOC counts. They should be removed from the index with `git rm --cached -r flowwarden/**/__pycache__` so the existing .gitignore takes effect; this is a recurring 'hygiene' debt the next round should close.",
+    "rule_title": "Repo hygiene — committed build artifacts (no numbered rule, advisory only)",
+    "severity": "advisory",
+    "message": "The diff modifies 6 .pyc files under flowwarden/__pycache__/ and tests/__pycache__/. These are tracked by git despite being listed in .gitignore (`__pycache__/`, `*.py[cod]`). The pyc files were added in earlier rounds and are not introduced by this commit, so this is a PREEXISTING hygiene issue, not a regression — but worth noting so a future round can `git rm -r --cached flowwarden/__pycache__ tests/__pycache__`. Not tied to a numbered Constitution rule.",
     "evidence": [
-      "git diff HEAD~1 HEAD --stat: flowwarden/__pycache__/calibration.cpython-311.pyc | Bin 14941 -> 20697 bytes",
-      "git diff HEAD~1 HEAD --stat: flowwarden/__pycache__/cli.cpython-314.pyc | Bin 57659 -> 59442 bytes",
-      ".gitignore line 2: __pycache__/",
-      ".gitignore line 3: *.py[cod]"
+      "git ls-files | grep __pycache__ : returns flowwarden/__pycache__/__init__.cpython-311.pyc and ~10 more tracked pyc files",
+      "cat .gitignore : already lists '__pycache__/' and '*.py[cod]'",
+      "git diff HEAD~1 HEAD --stat : 'flowwarden/__pycache__/calibration.cpython-311.pyc | Bin 20697 -> 20697 bytes' (zero-byte-delta churn)"
     ]
   },
   {
     "rule_number": 5,
-    "rule_title": "kitchensink/dsl.py, runner.py, state.py are sacred",
+    "rule_title": "kitchensink/dsl.py, runner.py, state.py are sacred (Rule 5)",
     "severity": "advisory",
-    "message": "No edits to kitchensink/{dsl,runner,state}.py — sacred files untouched. Confirmed clean.",
+    "message": "No files under kitchensink/ were touched. Compliant.",
     "evidence": [
-      "git diff HEAD~1 HEAD --stat | grep -i 'kitchensink/' -> only .kitchensink/dossier.md (operator memory, not sacred core)"
+      "git diff HEAD~1 HEAD --stat : no path matches 'kitchensink/'"
     ]
   }
 ]
