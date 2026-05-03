@@ -1,67 +1,95 @@
-# Proposer 2 — Multi-Resolution N-Gram Mixture (signal-engineering framing)
+# Proposer 2 — Robust parser, nested spans, stealth (zero-width) markers
 
-## Target module
-`flowwarden/embedding.py`
+## Target
+`flowwarden/sidechannel.py`. The current parser is a single non-greedy
+regex `<fw:span id="…" labels="…">.*?</fw:span>` that breaks on:
 
-## One-line thesis
-A single 4-gram window forces a sharp accuracy/recall trade-off. Rare
-identifiers (`sk-live-...`, `4001-5523`) are best matched by long
-character n-grams (6-8) which preserve the literal substring, while
-paraphrases need short n-grams (2-3) and word-token overlap to find
-shared content words. **Use a *mixture* embedding that concatenates
-multiple n-gram resolutions in fixed sub-bands of the vector**, with
-per-band L2 normalisation so no band dominates.
+- **Nested spans**: an LLM that quotes a labelled phrase *inside* another
+  labelled phrase (e.g. an `external` document containing a `pii`
+  email) — the current `_MARKER_RE` matches the outer open tag with the
+  *inner* close tag, dropping the outer span entirely.
+- **Attribute-order variation**: `<fw:span labels="pii" id="3">…</fw:span>`
+  is silently dropped — the regex hard-codes `id` before `labels`.
+- **Whitespace / single-vs-double-quotes**: any LLM that "tidies"
+  whitespace or swaps `"` for `'` causes total loss.
+- **Visible XML in user-facing output**: tools that pipe LLM output
+  straight to a chat UI render the literal `<fw:span …>` tags, leaking
+  internals to end-users. There is no "stealth" mode.
 
-## What changes
+## Proposal: state-machine parser + nested support + zero-width markers
 
-1. **`flowwarden/embedding.py`**
-   - Replace single-window `_ngrams` with `_multi_ngrams(text, ns=(3,4,6))`.
-   - Partition the 256-dim vector into bands: `[0:96)` for 3-grams,
-     `[96:160)` for 4-grams, `[160:256)` for 6-grams.
-   - Normalise each band independently, then concat.
-   - Word tokens kept (they live in the 4-gram band, slot via a
-     separate hash domain so they don't collide with char n-grams).
-   - **Pin `NGRAM_N=4` constant for the existing test, but expose a
-     new `NGRAM_NS=(3,4,6)` tuple constant.**
-   - Add a new boolean kwarg `multi_resolution: bool = True` to
-     `embed()`. Default flips to True only AFTER calibration on the
-     corpus passes the existing recall/precision gates.
+### A. Replace regex with a hand-rolled state-machine parser
 
-2. **`flowwarden/embedding.py` — span chunking**
-   - Currently a single span body is embedded as one vector. For long
-     tool outputs (>200 chars) this dilutes any one rare identifier.
-   - Add `_chunk_span(body, max_chars=120)` that emits sliding windows
-     and keeps a `body_vecs: list[tuple]`. Recovery picks the max
-     cosine across chunks, which strictly improves recall on long
-     spans without increasing FP rate.
+`_parse_payload(payload) -> list[ParsedTag]` walks left-to-right,
+recognising `<fw:span …>` open tags and `</fw:span>` close tags. A
+shift-reduce stack supports arbitrary nesting; each parsed
+MarkerSpan carries an `inner: list[MarkerSpan]` field for nested
+attributions. Attribute parsing is order-independent and accepts
+either single or double quotes, with whitespace tolerance around `=`.
 
-3. **Numerical stability**
-   - Replace `sum(...)` cosine with kahan compensated sum for vectors
-     with > 4 bands; pin to ULP-stable cosine in tests.
+### B. Stealth markers (zero-width sidechannel)
 
-4. **Tests** — `tests/test_embedding_multires.py`:
-   - 6-gram band pulls `sk-live-9f3a2b1c8d7e` cosine to ≥ 0.5 even
-     with a long surrounding paragraph;
-   - banded normalisation: shuffling the order of bands does not
-     change cosine (i.e. each band has unit norm);
-   - chunking: a 400-char body containing one tainted sentence still
-     recovers at θ=0.4;
-   - existing `test_corpus_recall_meets_default_threshold` still
-     passes (regression guard).
+Add a `markers="visible" | "stealth"` mode to `embed_markers`.
+"stealth" replaces the visible XML wrapper with a zero-width
+sentinel sequence:
+
+```
+ZERO_WIDTH_OPEN  = "\u2063\u200b"   # ⁣ + ZWSP, invisible to humans
+ZERO_WIDTH_CLOSE = "\u2063\u200c"   # ⁣ + ZWNJ
+ID_DIGITS        = "\u2060\u2061…"  # base-N digits via word-joiner family
+```
+
+`<id>` is encoded as a sequence of zero-width chars (each char one
+base-8 digit). Labels travel through the normal `Sidechannel` map
+(no inline `labels=` attribute is needed in stealth mode — the id is
+authoritative). `parse_markers` recognises the same sentinel sequences
+and reconstructs ids.
+
+Stealth mode is orders of magnitude more LLM-survivable in chat
+contexts, since a) the LLM sees nothing it would "tidy up" and b) end
+users see clean text.
+
+### C. Nested attribution rule
+
+When parsing nested spans:
+
+- Each byte's effective `LabelSet` is the join (lattice ⊔) of every
+  enclosing span's labels.
+- The outer span's `body` field is the *raw* substring (with inner
+  markers removed); the outer span's `inner` field references the
+  parsed inner spans for downstream join computation.
+- A new helper `label_at(payload, byte_offset, sidechannel) -> LabelSet`
+  returns the joined labels for any character in the payload — the
+  primitive the policy engine actually wants.
+
+## Test cases
+
+1. **Nested round-trip**: payload with an `external` span containing a
+   `pii` span. After parse, outer span's joined labels include both
+   names; `label_at` at a position inside the inner span returns
+   `{external, pii}`.
+2. **Attribute-order tolerance**: `<fw:span labels="x" id="1">…</fw:span>`
+   parses identically to the canonical order.
+3. **Single-quote tolerance**: `<fw:span id='1' labels='x'>…</fw:span>`
+   parses correctly.
+4. **Stealth round-trip**: embed two stealth-marked spans; assert
+   `strip_markers(out)` returns the original visible-text-only payload
+   (no zero-width chars). Parser recovers both.
+5. **Stealth invisibility**: assert all chars in the marker bytes are
+   in a zero-width Unicode set (per `unicodedata.category(c) in {"Cf",
+   "Mn"}` plus the explicit zero-width list).
+6. **Mixed-mode**: a payload containing one visible `<fw:span>` plus one
+   stealth marker — parser recovers both.
+
+## Files
+
+- `flowwarden/sidechannel.py` (+~150 LOC; replace regex with
+  state-machine; add stealth codec)
+- `tests/test_sidechannel.py` (+~90 LOC)
 
 ## Why this framing
 
-The taint problem is two problems in a trench-coat: literal-string
-recall (account numbers, keys) and semantic recall (rephrased PHI).
-Different n-gram windows are the right tool for each. A single
-mixture embedding is cheaper than running both and picking the max.
-
-## Risks
-- Band partitioning is hash-collision sensitive at small dims → hash
-  into per-band sub-domains using `blake2b(..., person=band_tag)`.
-- Chunk explosion on huge spans → cap chunks at 16 per span.
-
-## Files touched
-- `flowwarden/embedding.py` (~120 LOC restructure, additive flag)
-- `tests/test_embedding_multires.py` (new, ~100 LOC)
-- `flowwarden/__init__.py` (+5 LOC exports)
+The current model is *fragile* under exactly the LLM behaviours it most
+needs to survive: rephrasing, tidying, presenting to a user. A
+robustness-first refactor (parser + stealth) is what makes the
+existing approximate-recovery code unnecessary in the common case.

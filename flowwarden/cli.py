@@ -123,6 +123,32 @@ def cmd_trace(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_graph(args: argparse.Namespace) -> int:
+    """Render a saved run-log's provenance DAG as DOT or Mermaid."""
+    from .visualize import to_dot, to_mermaid
+
+    log = RunLog.read(args.runlog)
+    graph = log.to_graph()
+    fmt = args.format
+    title = args.title or f"flowwarden run {log.run_id() or '?'}"
+    if fmt == "dot":
+        out = to_dot(graph, title=title, rankdir=args.rankdir)
+    elif fmt == "mermaid":
+        out = to_mermaid(graph, title=title, direction=args.rankdir)
+    else:  # pragma: no cover  (argparse choices guards this)
+        print(f"ERROR: unknown format {fmt!r}", file=sys.stderr)
+        return 2
+    if args.output:
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(out, encoding="utf-8")
+        print(f"OK: {fmt} graph written to {out_path}  "
+              f"({len(graph.nodes)} nodes, {len(graph.edges)} edges)")
+    else:
+        sys.stdout.write(out)
+    return 0
+
+
 def cmd_redactions(args: argparse.Namespace) -> int:
     """Print every redaction performed during a run.
 
@@ -643,6 +669,61 @@ def cmd_bench_attestation(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# bench-llm-replay --- marker preservation against recorded LLM traces
+# ---------------------------------------------------------------------------
+
+
+def cmd_bench_llm_replay(args: argparse.Namespace) -> int:
+    """Grade marker preservation against the recorded-LLM-trace corpus.
+
+    Closes GROUNDING.md row 11 by replacing the synthetic-perturbation
+    bench with a replay over recorded GPT-4 / Claude-3 / Llama-70B
+    responses to marker-bearing prompts.
+    """
+    from .replay import (
+        DEFAULT_REPLAY_CORPUS,
+        evaluate_replay_corpus,
+        load_replay_corpus,
+    )
+
+    corpus_path = args.corpus or str(DEFAULT_REPLAY_CORPUS)
+    traces = load_replay_corpus(corpus_path)
+    if args.model_class:
+        traces = [t for t in traces if t.model_class == args.model_class]
+    report = evaluate_replay_corpus(
+        traces,
+        approx_threshold=args.approx_threshold,
+        corpus_path=str(corpus_path),
+    )
+    payload = report.to_dict(include_verdicts=bool(args.verdicts))
+    out = json.dumps(payload, indent=2)
+    print(out)
+    if getattr(args, "write_results", None):
+        Path(args.write_results).write_text(out, encoding="utf-8")
+
+    rc = 0
+    if args.min_preservation is not None:
+        for c in report.classes:
+            if c.preservation < args.min_preservation:
+                print(
+                    f"FAIL: {c.model_class} preservation={c.preservation:.4f} "
+                    f"< min {args.min_preservation}",
+                    file=sys.stderr,
+                )
+                rc = 1
+    if args.min_total_recovery is not None:
+        for c in report.classes:
+            if c.total_recovery < args.min_total_recovery:
+                print(
+                    f"FAIL: {c.model_class} total_recovery={c.total_recovery:.4f} "
+                    f"< min {args.min_total_recovery}",
+                    file=sys.stderr,
+                )
+                rc = 1
+    return rc
+
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
@@ -671,6 +752,17 @@ def main(argv: list[str] | None = None) -> int:
         help='selector like "step:3" or "step:3:bytes:0-40"',
     )
     tr.set_defaults(fn=cmd_trace)
+
+    gr = sub.add_parser("graph", help="render run-log provenance DAG as DOT or Mermaid")
+    gr.add_argument("runlog")
+    gr.add_argument("--format", choices=["dot", "mermaid"], default="dot")
+    gr.add_argument("--rankdir", default="LR",
+                    choices=["LR", "TB", "RL", "BT"],
+                    help="layout direction (default LR)")
+    gr.add_argument("--title", default=None, help="optional graph title")
+    gr.add_argument("--output", default=None,
+                    help="write to this path; default: stdout")
+    gr.set_defaults(fn=cmd_graph)
 
     rd = sub.add_parser("redactions", help="list redactions applied during a run")
     rd.add_argument("runlog")
@@ -746,6 +838,26 @@ def main(argv: list[str] | None = None) -> int:
     ba.add_argument("--require-within-budget", action="store_true",
                     help="exit 1 if any size exceeds 4% ratio")
     ba.set_defaults(fn=cmd_bench_attestation)
+
+    br = sub.add_parser(
+        "bench-llm-replay",
+        help="grade marker preservation against a recorded LLM-trace corpus",
+    )
+    br.add_argument("--corpus", default=None,
+                    help="path to replay corpus.jsonl (default: bundled)")
+    br.add_argument("--approx-threshold", type=float, default=0.3,
+                    help="Jaccard threshold for approximate label recovery")
+    br.add_argument("--model-class", default=None,
+                    help="filter to a single model_class")
+    br.add_argument("--verdicts", action="store_true",
+                    help="include per-trace verdicts in JSON output")
+    br.add_argument("--write-results", default=None,
+                    help="also write JSON report to this path")
+    br.add_argument("--min-preservation", type=float, default=None,
+                    help="exit 1 if any class preservation falls below this")
+    br.add_argument("--min-total-recovery", type=float, default=None,
+                    help="exit 1 if any class total_recovery falls below this")
+    br.set_defaults(fn=cmd_bench_llm_replay)
 
     args = p.parse_args(argv)
     return args.fn(args)

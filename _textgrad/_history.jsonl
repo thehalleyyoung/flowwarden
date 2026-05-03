@@ -2,3 +2,6 @@
 {"step": 0, "loss": 0.0, "gradient_summary": "pytest -x -q: 108 passed, 0 failures. Loss=0.0; at threshold, no descent steps required."}
 {"step": 0, "loss": 0.0, "gradient_summary": "pytest -x -q: 108 passed; loss=0.0 at threshold, no TextGrad steps required this round."}
 {"step": 0, "loss": 0.0, "gradient_summary": "pytest -x -q: 108 passed; loss=0.0; below threshold, zero descent steps."}
+{"step": 0, "loss": 0.0, "gradient_summary": "pytest -x -q: 190 passed; loss=0.0 already at threshold; zero descent steps."}
+{"step": 0, "loss": 0.0, "gradient_summary": "pytest -x -q: 190 passed in 5.32s; loss=0.0 already at threshold; zero descent steps required."}
+{"step": 0, "loss": 0.0, "gradient_summary": "pytest -x -q: 190 passed in 5.98s; loss=0.0 already at threshold; zero descent steps required."}

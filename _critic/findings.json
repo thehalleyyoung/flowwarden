@@ -3,50 +3,65 @@
     "rule_number": "meta",
     "rule_title": "Brief precondition: CONSTITUTION.md must exist",
     "severity": "advisory",
-    "message": "The brief instructed `Read CONSTITUTION.md (must exist)` but no CONSTITUTION.md is present anywhere in this repo. Critique was conducted against the kitchensink-principle rules embedded in the brief itself plus the in-context runbooks. Future rounds should either add a CONSTITUTION.md to the repo or have the brief stop asserting it must exist here.",
+    "message": "The brief mandates `Read CONSTITUTION.md (must exist)` but no CONSTITUTION.md is present at the repo root or anywhere under flowwarden/. Critique was conducted against the KITCHENSINK PRINCIPLE rules embedded in the brief plus the in-context runbooks. Either drop a CONSTITUTION.md (or symlink the kitchensink-wide one) into the repo, or stop asserting it must exist here.",
     "evidence": [
       "`ls CONSTITUTION.md` -> No such file or directory",
-      "`find . -maxdepth 4 -iname 'constitution*'` returned nothing"
+      "`find . -maxdepth 4 -iname 'CONSTITUTION*'` returned nothing",
+      "Only GROUNDING.md and README.md sit at repo root"
     ]
   },
   {
-    "rule_number": 2,
-    "rule_title": "ONE coherent thematic improvement per round",
+    "rule_number": "3b",
+    "rule_title": "Test-forge round: tests change, prod code is read-only (default mode)",
     "severity": "advisory",
-    "message": "The commit bundles five visibly distinct expansions: (a) a 415-line hashed-n-gram embedding backend (`flowwarden/embedding.py`), (b) a 277-line calibration sweep module (`flowwarden/calibration.py`), (c) a value-redaction system (`tests/test_redaction.py` + runtime additions), (d) a 20-rule starter policy (`flowwarden/policies/starter.fw`), and (e) two new perf benches (`bench-overhead`, `bench-attestation`). They can be framed under a single umbrella theme (\"close out grounding-debt rows 13/14/15/21\"), and GROUNDING rows 17-22 do tie them together, but the diff edges close to the rule-2 boundary; if any of these had failed they would have been hard to revert in isolation.",
+    "message": "Commit ed8239d ('kitchensink r0023 test_forge') correctly stayed within the test-forge contract: zero source files under flowwarden/ were modified — `git diff HEAD~1 HEAD -- 'flowwarden/**/*.py'` is empty. All Python edits are in tests/test_cli.py, tests/test_e2e_pii_email.py, tests/test_labels.py, tests/test_policy.py, tests/test_sidechannel.py, tests/test_static.py. Logged as advisory (no violation) so future test-forge rounds preserve this discipline.",
     "evidence": [
-      "git diff stat: new files `flowwarden/embedding.py` (+415), `flowwarden/calibration.py` (+277), `flowwarden/policies/starter.fw` (+50), 4 new test files totalling +1102 lines, plus +443 to `flowwarden/cli.py`",
-      "5 new CLI subcommands added in one commit: `redactions`, `bench-semantic`, `calibrate-semantic`, `bench-overhead`, `bench-attestation` (per GROUNDING row 20)"
+      "git diff --stat shows only tests/*.py + .pyc + docs changed; no flowwarden/*.py source diff",
+      "commit subject: 'kitchensink r0023 test_forge'"
     ]
   },
   {
-    "rule_number": "runbook:9a193f",
-    "rule_title": "Don't GOFAI new code; refactor existing GOFAI-shaped code into agent calls",
-    "severity": "warning",
-    "message": "`flowwarden/embedding.py` is a 415-line hand-rolled hashed-character-n-gram + cosine + IDF stack — exactly the 'feature engineering on text followed by rule-based decisioning' smell the runbook calls out. Its own docstring concedes 'The full milestone-5 design uses a real transformer (e.g. MiniLM / gte-small) embedded behind an optional dependency' — i.e. the repo knowingly shipped a GOFAI placeholder where the runbook prescribes either a real backend or an agent-CLI judge. GROUNDING rows 21 and 28 confirm the consequence: README target 'recall ≥ 92% at θ=0.78' is UNGROUNDED with this backend (recall=0.05). The next round should either (a) make the backend pluggable to a real embedder/agent and ship a default that hits the README bar, or (b) call the agent CLI to grade label-recall on the corpus instead of relying on hashed-n-gram cosine.",
+    "rule_number": "3",
+    "rule_title": "Tests come with features — and must be strict (no vacuous asserts, no xfail/skip on happy path, no Mock in e2e)",
+    "severity": "advisory",
+    "message": "The new assertions in this round are strict and numeric, satisfying rule 3/3b. Examples: tests/test_cli.py::test_static_e2e_real_fixture_detects_pii_violations asserts `len(pii_to_email) >= 4`, `len(pii_violations) >= 4`, and >= 4 SARIF results; tests/test_e2e_pii_email.py adds `0.0 < cov <= 1.0`, `cov >= 0.5`, `len(blob) >= 200`, marker-edge fraction >= 0.25; tests/test_labels.py adds reflexivity/transitivity/antisymmetry checks (`strict_one_way == 3`). No new xfail / skip / MagicMock was introduced (`grep -n 'xfail\\|MagicMock\\|Mock(' tests/test_*.py` returned no matches in the changed files). Logged as advisory acknowledgement of compliance.",
     "evidence": [
-      "flowwarden/embedding.py docstring: 'we provide a deterministic hashed character-n-gram embedding that behaves like a degraded sentence transformer'",
-      "GROUNDING.md row 28: 'README target threshold remains an aspirational anchor for a stronger embedder ... recall collapses to 0.05 at θ=0.78'",
-      "flowwarden/calibration.py: 277 lines of hand-rolled threshold sweep + F1 — judgment task that could equivalently be 'agent CLI: pick the operating point on this PR/recall curve'"
+      "tests/test_cli.py:+`assert len(pii_to_email) >= 4`",
+      "tests/test_cli.py:+`assert len(results) >= 4`",
+      "tests/test_e2e_pii_email.py:+`assert 0.0 < cov <= 1.0` and `assert cov >= 0.5`",
+      "tests/test_labels.py:+`assert strict_one_way == 3`"
+    ]
+  },
+  {
+    "rule_number": "3a",
+    "rule_title": "End-to-end fixture testing is mandatory (real fixture, not mocks)",
+    "severity": "advisory",
+    "message": "Compliant. tests/test_cli.py::test_static_e2e_real_fixture_detects_pii_violations is a NEW e2e test that copies the committed real fixture tests/fixtures/agent_app.py + tests/fixtures/policy.fw and runs the full `flowwarden static` pipeline, asserting >=4 PII->send_email flows and >=4 error-level violations from the hand-crafted leaks (direct, f-string, format, concat) plus a SECRET->email leak. tests/test_e2e_pii_email.py continues to exercise lookup_customer -> LLM rewrite -> send_email -> sign/verify with no MagicMock on the hot path. GROUNDING rows 31-32 ground these tests.",
+    "evidence": [
+      "tests/test_cli.py adds `test_static_e2e_real_fixture_detects_pii_violations` (loads FIXTURES/'agent_app.py' and FIXTURES/'policy.fw')",
+      "tests/test_e2e_pii_email.py docstring: 'no test doubles anywhere on the hot path. Per CONSTITUTION rule 3a'",
+      "GROUNDING.md row 31: `1 passed in 0.33s` for the new fixture test"
     ]
   },
   {
     "rule_number": "hygiene",
-    "rule_title": "Build artifacts should not be committed",
-    "severity": "advisory",
-    "message": "The diff includes ~12 `__pycache__/*.pyc` files under `flowwarden/`, `flowwarden/runtime/`, and `tests/` (both cpython-311 and cpython-314 variants). These are generated artifacts; committing them creates spurious diff noise on every Python-version switch and inflates the commit. Add `__pycache__/` to `.gitignore` and `git rm -r --cached` the existing entries.",
+    "rule_title": "Build artifacts must not be tracked once .gitignore covers them",
+    "severity": "warning",
+    "message": "The commit re-touches a large set of `tests/__pycache__/*.pyc` and `flowwarden/**/__pycache__/*.pyc` binaries even though `.gitignore` already lists `__pycache__/` and `*.py[cod]`. Because they were added to the index before the ignore entry, git keeps tracking them and every test run re-stages them, polluting subsequent diffs (16 of the 31 files changed in this commit are .pyc). Run `git rm -r --cached **/__pycache__` once and commit the deletion so future diffs stay focused on source changes. This was flagged in earlier critic findings (referenced by the dossier as 'critic hygiene') and the .gitignore was added in r0025 — but the tracked .pyc files were never removed.",
     "evidence": [
-      "git diff stat shows entries like `flowwarden/__pycache__/__init__.cpython-311.pyc | Bin 1821 -> 3573 bytes` and `tests/__pycache__/test_calibration.cpython-314-pytest-8.4.2.pyc | Bin 0 -> 54024 bytes`"
+      "git diff HEAD~1 HEAD --stat shows 16 entries like `tests/__pycache__/test_cli.cpython-311-pytest-9.0.3.pyc | Bin 5704 -> 29845 bytes`",
+      ".gitignore already contains `__pycache__/` and `*.py[cod]` (added 'by agentless r0025 to close critic hygiene finding')",
+      "Tracked .pyc files therefore persist despite the ignore rule and re-appear in every diff"
     ]
   },
   {
-    "rule_number": 3,
-    "rule_title": "Tests come with features (rule satisfied — recorded for completeness)",
+    "rule_number": "5",
+    "rule_title": "kitchensink/dsl.py, runner.py, state.py are sacred",
     "severity": "advisory",
-    "message": "Positive observation, not a violation: every new feature in this commit ships with a dedicated test file — `test_calibration.py` (+330), `test_redaction.py` (+307), `test_semantic_corpus.py` (+269), `test_starter_and_perf_benches.py` (+196) — and GROUNDING row 23 confirms `152 passed`. Rule 3a (real-fixture e2e) is also met by the new `benchmarks/semantic-propagation/corpus.jsonl` driving `test_semantic_corpus.py`.",
+    "message": "Not violated — none of those paths exist in this repo (this portfolio repo carries `flowwarden/` instead of `kitchensink/`). No file matching dsl.py / runner.py / state.py was touched.",
     "evidence": [
-      "tests/test_calibration.py, tests/test_redaction.py, tests/test_semantic_corpus.py, tests/test_starter_and_perf_benches.py all newly added",
-      "benchmarks/semantic-propagation/corpus.jsonl (25 fixtures) added"
+      "git diff HEAD~1 HEAD --name-only | grep -E '(dsl|runner|state)\\.py' returned nothing",
+      "No `kitchensink/` directory exists in repo root"
     ]
   }
 ]

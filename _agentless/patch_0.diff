@@ -1,19 +1,12 @@
---- _agentless/.runtime_orig.py	2026-05-02 21:20:23
-+++ flowwarden/runtime/__init__.py	2026-05-02 21:20:38
-@@ -53,10 +53,15 @@
-     """
-     records: list[dict[str, Any]] = []
- 
-+    # Process longer taints first so that a short taint that is a
-+    # substring of a longer one (e.g. "Doe" vs "Jane Doe") cannot
-+    # leave a partial leak after the longer span is replaced.
-+    _ordered_taints = sorted(tainted.items(), key=lambda kv: -len(kv[0]))
+--- a/.gitignore
++++ b/.gitignore
+@@ -0,0 +1,9 @@
++# Python build artifacts (added by agentless r0025 to close critic 'hygiene' finding).
++__pycache__/
++*.py[cod]
++*$py.class
++*.so
 +
-     def _go(v: Any) -> Any:
-         if isinstance(v, str):
-             redacted = v
--            for taint, labels in tainted.items():
-+            for taint, labels in _ordered_taints:
-                 if not taint or taint not in redacted:
-                     continue
-                 sentinel = _redaction_sentinel(labels)
++# Test / coverage caches.
++.pytest_cache/
++.coverage

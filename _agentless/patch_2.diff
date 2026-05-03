@@ -1,20 +1,26 @@
---- _agentless/.runtime_orig.py	2026-05-02 21:20:23
-+++ flowwarden/runtime/__init__.py	2026-05-02 21:21:18
-@@ -69,6 +69,17 @@
-                     "replacement": sentinel,
-                 })
-             return redacted
-+        if isinstance(v, bytes):
-+            # Redact bytes by decoding latin-1 round-trip so binary
-+            # tool args (e.g. base64-prefixed payloads) still scrub.
-+            try:
-+                as_str = v.decode("utf-8")
-+                redacted_str = _go(as_str)
-+                if isinstance(redacted_str, str) and redacted_str != as_str:
-+                    return redacted_str.encode("utf-8")
-+            except UnicodeDecodeError:
-+                pass
-+            return v
-         if isinstance(v, dict):
-             return {k: _go(item) for k, item in v.items()}
-         if isinstance(v, list):
+--- a/.gitignore
++++ b/.gitignore
+@@ -0,0 +1,23 @@
++# Python
++__pycache__/
++*.py[cod]
++*$py.class
++*.so
++*.egg-info/
++build/
++dist/
++
++# Test / coverage
++.pytest_cache/
++.coverage
++htmlcov/
++.tox/
++.mypy_cache/
++.ruff_cache/
++
++# Editors / OS
++.DS_Store
++.vscode/
++.idea/
++*.swp
++*~

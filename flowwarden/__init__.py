@@ -40,6 +40,28 @@ from .calibration import (
     recommend_threshold,
     load_corpus as load_calibration_corpus,
 )
+from .visualize import to_dot, to_mermaid
+from .adapters import (
+    OpenAIToolBinding,
+    wrap_openai_tool,
+    wrap_openai_tools,
+    discover_openai_tools,
+    LangChainToolBinding,
+    wrap_langchain_tool,
+    wrap_langchain_tools,
+    MCPToolBinding,
+    wrap_mcp_server,
+    wrap_mcp_tool,
+)
+from .replay import (
+    LLMTrace,
+    TraceVerdict,
+    ReplayClassReport,
+    ReplayReport,
+    load_replay_corpus,
+    evaluate_replay_corpus,
+    DEFAULT_REPLAY_CORPUS,
+)
 
 
 def starter_policy_path():
@@ -102,6 +124,25 @@ __all__ = [
     "load_calibration_corpus",
     "starter_policy_path",
     "load_starter_policy",
+    "LLMTrace",
+    "TraceVerdict",
+    "ReplayClassReport",
+    "ReplayReport",
+    "load_replay_corpus",
+    "evaluate_replay_corpus",
+    "DEFAULT_REPLAY_CORPUS",
+    "to_dot",
+    "to_mermaid",
+    "OpenAIToolBinding",
+    "wrap_openai_tool",
+    "wrap_openai_tools",
+    "discover_openai_tools",
+    "LangChainToolBinding",
+    "wrap_langchain_tool",
+    "wrap_langchain_tools",
+    "MCPToolBinding",
+    "wrap_mcp_server",
+    "wrap_mcp_tool",
 ]
 
 __version__ = "0.0.1"

@@ -1,0 +1,9 @@
+# Python build artifacts (added by agentless r0025 to close critic 'hygiene' finding).
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Test / coverage caches.
+.pytest_cache/
+.coverage

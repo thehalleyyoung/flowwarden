@@ -1,91 +1,130 @@
-# Layer 2 Refiner — Synthesis
+# Layer 2 refiner — integrated plan
 
-## Citations
-- **Take primary structure from Proposer 1** (`_moa/layer1_proposer1.md`):
-  IDF-weighted hashed-n-gram embedding + new `flowwarden/calibration.py`
-  module + `calibrate-semantic` CLI subcommand. Proposer 1 is the most
-  *measurable* framing — it produces a precision/recall sweep we can
-  assert against numerically, which the bench gates love.
-- **Borrow span chunking from Proposer 2** (`_moa/layer1_proposer2.md`):
-  long-span dilution is real; a sliding-window `_chunk_span` over span
-  bodies strictly improves recall on long tool outputs and pairs
-  cleanly with IDF (each chunk independently IDF-weighted).
-- **Borrow backend protocol from Proposer 3** (`_moa/layer1_proposer3.md`)
-  in *minimal* form: a tiny `EmbeddingBackend` Protocol + module-level
-  `get_default_backend()` so we can route IDF-weighted vs uniform
-  through the same call site without an `idf=` kwarg sprawl. We do NOT
-  ship the SentenceTransformerBackend in this round (out of scope, no
-  hard dep allowed); but the Protocol clears the runway for it.
-- **Skip from Proposer 2:** multi-resolution n-gram band partitioning
-  — too speculative; IDF + chunking already addresses the
-  rare-identifier recall problem. We keep `NGRAM_N=4` to honour the
-  pinned-constant test.
-- **Skip from Proposer 3:** `CompositeBackend`, env-var selection, and
-  policy DSL `config embedding_backend` field — pure architecture, no
-  measurable accuracy win this round.
+## Cited inputs
+- **Structural backbone** taken from `_moa/layer1_proposer2.md` (Proposer 2):
+  the state-machine / shift-reduce parser. This is the *root* change because
+  several of the other proposals (HMAC attribute parsing, mac-on-stealth,
+  recovery boundary localisation) all need attribute-order-tolerant parsing
+  and a non-regex tag walker.
+- **Cryptographic integrity layer** taken from `_moa/layer1_proposer1.md`
+  (Proposer 1): `mac="…"` attribute, per-`Sidechannel` secret, opt-in
+  `signed=True` / `require_signed=True`, rejection list with `MarkerForgery`
+  semantics.
+- **Recovery upgrade** taken from `_moa/layer1_proposer3.md` (Proposer 3):
+  char-n-gram similarity (`n=4`), normalisation pass (digits + non-alnum
+  collapse), sliding-window span localisation returning real `(start, end)`
+  offsets and a `confidence` score.
 
-## Final design (deeper than any single proposer)
+## Why this layering (and not a flat union)
 
-### 1. `flowwarden/embedding.py` — additive
+If we kept the existing regex parser and *added* HMAC and stealth markers
+as siblings, we'd carry three half-parsers. Proposer 2's state machine is
+the only structure that can host all three (visible + stealth + signed)
+attribute schemas without three separate regex pyramids. Once the parser
+is structural, Proposer 1's mac is just one extra attribute and Proposer
+3's recovery upgrade is independent of the parser entirely. So the
+refined design is **P2 backbone + P1 attribute + P3 fallback**.
 
-- New `EmbeddingBackend` Protocol (Proposer 3) with `name`, `dim`,
-  `default_threshold`, `embed(text)`.
-- Existing free `embed()` becomes a thin wrapper around the active
-  backend; default backend = `HashedNGramBackend()`.
-- `HashedNGramBackend` accepts optional `idf: Mapping[int,float]`.
-- `fit_idf(documents)` (Proposer 1) returns `dict[int, float]` over
-  hash buckets using smoothed log-IDF.
-- `embedding_label_recovery` & `hits` accept `backend=None` and
-  `chunk_chars: int | None = 160` (Proposer 2). When set, span bodies
-  longer than `chunk_chars` are sliding-windowed (stride = chunk/2,
-  cap 16 chunks) and recovery picks max cosine across chunks.
-- New module-level `DEFAULT_IDF` lazily fitted from
-  `benchmarks/semantic-propagation/corpus.jsonl` on first use (cached).
-- New `IDF_DEFAULT_THRESHOLD = 0.32` (TBD — set after measurement,
-  lower than uniform 0.40 because IDF tightens the cosine distribution).
+## Final design (single coherent expansion of `flowwarden/sidechannel.py`)
 
-### 2. `flowwarden/calibration.py` — new
+### 1. State-machine parser (from P2)
 
-- `@dataclass CalibrationPoint(threshold, recall, precision, f1, tp, fp, fn, tn)`
-- `@dataclass CalibrationReport(points, best_f1, best_for_recall, backend_name)`
-- `sweep(corpus, backend=None, thresholds=None) -> CalibrationReport`
-- `recommend_threshold(corpus, target_recall, backend=None) -> float`
-- `load_corpus(path) -> list[dict]` thin loader for the JSONL format.
+Replace the single `_MARKER_RE.finditer` with `_walk_tags(payload) ->
+Iterator[OpenTag | CloseTag | StealthOpen | StealthClose]`. A
+shift-reduce stack assembles `MarkerSpan` objects with an `inner: list`
+field. Attribute parsing accepts:
 
-### 3. `flowwarden/cli.py` — new subcommand
+- arbitrary attribute order (`id` / `labels` / `mac` in any order)
+- single or double quotes
+- whitespace around `=` and inside the tag
+- *unknown* attributes (forward compat)
 
-- `flowwarden calibrate-semantic [--corpus PATH] [--backend NAME]
-   [--use-idf] [--target-recall 0.92] [--write-results PATH] [--cases]`
-- Prints JSON: `{"backend": ..., "best_f1": {...}, "best_for_recall":
-  {...}, "points": [...]}`.
+### 2. Nested attribution (from P2)
 
-### 4. Tests — `tests/test_calibration.py`
+`label_at(payload, byte_offset, sidechannel) -> LabelSet` returns the
+joined labels (lattice ⊔) of every span enclosing that offset. The
+existing flat `parse_markers` keeps its current return shape (no `inner`
+expansion) so legacy callers and the existing test suite remain green;
+nested data is exposed via the new `parse_markers_tree` helper.
 
-- `test_sweep_returns_monotonically_non_increasing_recall` — recall
-  must not increase as threshold rises.
-- `test_recommend_threshold_meets_floor` — chosen θ achieves
-  recall ≥ floor on the same corpus.
-- `test_idf_strictly_improves_precision_at_recall_floor` — at the
-  recall floor (0.92), IDF-weighted backend's precision ≥ uniform
-  backend's precision (Proposer 1 main claim).
-- `test_chunking_recovers_long_span` — synthetic 400-char span with
-  one tainted sentence is recovered via chunked recovery; not
-  recovered without chunking.
-- `test_calibrate_semantic_cli_writes_report` — CLI runs end to end,
-  emits JSON with required fields.
-- `test_calibrate_semantic_cli_target_recall_gate` — when target
-  recall is unreachable, the CLI exits non-zero.
+### 3. HMAC integrity (from P1)
 
-### 5. Regression invariants
-- All 108 existing tests still pass.
-- `test_corpus_recall_meets_default_threshold` (uses uniform default)
-  unchanged.
-- Existing `embed()` / `cosine()` signatures unchanged.
+```python
+class Sidechannel:
+    def __init__(self, secret: bytes | None = None):
+        self.spans: dict[str, MarkerSpan] = {}
+        self._next_id = 1
+        self.secret = secret if secret is not None else secrets.token_bytes(16)
 
-## Estimated LOC
-- embedding.py: +120 (additive, no deletions)
-- calibration.py: +180 (new)
-- cli.py: +60 (new subcommand)
-- __init__.py: +12
-- tests/test_calibration.py: +220 (new)
-- Total ≈ +590 LOC
+    def sign(self, sid: str, labels: LabelSet, body: str) -> str:
+        msg = f"{sid}|{','.join(sorted(l.name for l in labels))}|{body}".encode()
+        return hmac.new(self.secret, msg, hashlib.sha256).hexdigest()[:16]
+
+    def verify(self, span: MarkerSpan) -> bool:
+        return span.mac is not None and hmac.compare_digest(
+            span.mac, self.sign(span.id, span.labels, span.body)
+        )
+```
+
+`embed_markers(..., signed=False)` and `parse_markers(...,
+require_signed=False)` keep current defaults. **Crucial backward-compat
+constraint**: when `signed=False`, the emitted byte string MUST be
+identical (modulo the new attribute-order-tolerant parser also accepting
+the legacy form), so the pinned overhead of +39 bytes in
+`test_round_trip_marker_preservation` stays exact.
+
+`parse_markers_with_rejections(payload, sc, require_signed=True) ->
+tuple[list[MarkerSpan], list[MarkerSpan]]` exposes forgery candidates
+for runtime logging.
+
+### 4. Stealth (zero-width) markers (from P2, deferred)
+
+Defer to layer 3 — the visible-XML parser + HMAC + recovery upgrade is
+already a sizable single-thematic expansion ("trustworthy + robust
+sidechannel"). Stealth is a separate UX-level concern. Layer 3 can
+re-evaluate.
+
+### 5. Recovery upgrade (from P3)
+
+- New helpers `_normalise(s)`, `_ngrams(s, n)`, `_ngram_sim(a, b, n)`,
+  `_best_window(output, body, threshold, n)`.
+- `approximate_label_recovery(..., method="ngram", n=4)`:
+  - `method="jaccard"` keeps the existing arithmetic exactly (so
+    `test_approximate_recovery_jaccard_arithmetic` keeps passing).
+  - `method="ngram"` (NEW DEFAULT? **NO** — keep default `"jaccard"` for
+    backward compat with tests that pin specific Jaccard ratios; layer 3
+    decides whether to flip the default).
+- `RecoverySpan` dataclass with `confidence: float` and real `(start,
+  end)` byte offsets.
+
+### 6. Tests added (selecting from each proposer)
+
+- From P1: signed round-trip; forgery rejected; body-tamper rejected;
+  cross-sidechannel isolation; default-path overhead unchanged.
+- From P2: nested attribution; attribute-order tolerance; single-quote
+  tolerance.
+- From P3: whitespace robustness via n-grams; sliding-window
+  localisation; ngram backward-compat against the existing Jaccard
+  thresholds.
+- All existing tests in `tests/test_sidechannel.py` MUST stay green
+  unmodified.
+
+## What this layer EXPLICITLY drops vs. proposers
+
+- **Stealth zero-width markers** (P2 §B): defer to layer 3; reason
+  above.
+- **Digit-run normalisation** (P3 §C): keep as a follow-up; can be
+  added in layer 3 if word-budget allows. Mid-priority because the
+  n-gram + non-alnum-collapse already absorbs the
+  `4111-1111-1111-1234` ↔ `4111 1111 1111 1234` case.
+- **`label_at` byte-level query** (P2 §C): keep, it's cheap and the
+  nested-test asserts on it.
+
+## Single thematic improvement
+
+> *Make the marker sidechannel both **tamper-evident** and **structurally
+> robust to LLM-side rephrasing**, with quantitatively better fallback
+> recovery when markers are dropped entirely.*
+
+This is one coherent theme (sidechannel hardening), spanning ~250 LOC
+production + ~200 LOC tests, satisfying CONSTITUTION rule 1 and rule 2.
