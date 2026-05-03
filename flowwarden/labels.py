@@ -116,13 +116,12 @@ class Lattice:
     labels: dict[str, Label] = field(default_factory=dict)
 
     def register(self, label: Label) -> Label:
-        if label.name in self.labels and self.labels[label.name] != label:
-            existing = self.labels[label.name]
-            if existing.level != label.level or existing.attrs != label.attrs:
-                raise ValueError(
-                    f"Label {label.name} already registered at level "
-                    f"{existing.level}; cannot redefine to {label.level}"
-                )
+        existing = self.labels.get(label.name)
+        if existing is not None and existing != label:
+            raise ValueError(
+                f"Label {label.name} already registered as {existing!s} "
+                f"(level={existing.level}); cannot redefine to {label!s} (level={label.level})"
+            )
         self.labels[label.name] = label
         return label
 
@@ -134,3 +133,7 @@ class Lattice:
         if not labels:
             return None
         return max(labels, key=lambda l: (l.level_value, l.name))
+
+    def __contains__(self, name: object) -> bool:
+        """Convenience: name-in-lattice checks for a registered label name."""
+        return isinstance(name, str) and name in self.labels

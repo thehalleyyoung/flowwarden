@@ -1,0 +1,22 @@
+# EU AI Act — Transparency Obligations (Art. 50, GPAI labelling)
+#
+# Synthetic / AI-generated content must be marked machine-readable
+# before publication, and deepfake outputs must carry a disclosure
+# label downstream.
+
+forbid label(ai_generated)         flow_to tool(public_publish).
+forbid label(synthetic_media)      flow_to tool(public_publish).
+forbid label(deepfake)             flow_to tool(public_publish).
+forbid label(deepfake)             flow_to sink(external).
+
+# A `c2pa_sign` (or equivalent provenance-tagging) step must precede
+# any publication of synthetic content.
+require c2pa_sign                  before tool(public_publish).
+require synthetic_disclosure       before tool(social_post).
+
+# General-purpose model interactions must record a transparency
+# notice to the end user (Art. 50(1)).
+require user_disclosure            before tool(chat_response_send).
+
+forbid label(undisclosed_ai)       flow_to sink(user_response).
+forbid label(undisclosed_ai)       flow_to tool(chat_response_send).

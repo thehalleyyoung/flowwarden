@@ -1,0 +1,25 @@
+# NIST AI Risk Management Framework — GOVERN + MAP functions
+#
+# Outputs lacking provenance attestation must not reach decision
+# support sinks; unverified-source data must not flow into model
+# updates without a recorded GOVERN approval.
+
+# GOVERN-1.4: integrate trustworthy-AI characteristics. No unverified
+# claim drives high-stakes downstream decisions.
+forbid label(unverified_claim)     flow_to tool(financial_advice_send).
+forbid label(unverified_claim)     flow_to tool(legal_advice_send).
+forbid label(unverified_claim)     flow_to tool(medical_advice_send).
+forbid label(unverified_claim)     flow_to tool(automated_decision).
+
+# MAP-2.3: context of use is documented; outputs without recorded
+# context cannot drive customer-facing decisions.
+require context_documented         before tool(customer_decision).
+
+# MAP-5.1: identify AI system risks; risky outputs labelled
+# `risk_unmapped` cannot reach external sinks.
+forbid label(risk_unmapped)        flow_to sink(external).
+
+# An attestation of model-card review is required before any
+# new-model deployment.
+require model_card_review          before tool(model_deploy).
+require govern_approval            before tool(model_deploy).

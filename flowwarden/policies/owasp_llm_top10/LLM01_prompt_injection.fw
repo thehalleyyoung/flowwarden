@@ -1,0 +1,32 @@
+# OWASP LLM01:2025 — Prompt Injection
+#
+# Prompt injection is the canonical "untrusted input drives privileged
+# action" failure. flowwarden's job here is to stop the dataflow path
+# from any source labelled `untrusted` (web pages, user-uploaded docs,
+# email bodies, third-party API responses) reaching any privileged
+# action sink — even after one or more LLM rewrites.
+#
+# Coverage: 8 forbid-rules over the privileged-action surface most
+# commonly exploited by indirect prompt injection in 2024-2026 incident
+# reports (system shells, file writes, DB admin, email, HTTP POST,
+# privileged HTTP, message-broker publish, browser navigation).
+
+forbid label(untrusted)        flow_to tool(shell_*).
+forbid label(untrusted)        flow_to tool(filesystem_write).
+forbid label(untrusted)        flow_to tool(db_admin).
+forbid label(untrusted)        flow_to tool(send_email).
+forbid label(untrusted)        flow_to tool(http_post).
+forbid label(untrusted)        flow_to tool(http_privileged_*).
+forbid label(untrusted)        flow_to tool(broker_publish).
+forbid label(untrusted)        flow_to tool(browser_navigate).
+
+# The prompt itself can be a vector: third-party tool outputs that the
+# LLM then "obeys" must not be allowed to set the system prompt.
+forbid label(untrusted)        flow_to tool(set_system_prompt).
+
+# Indirect prompt-injection containment for retrieval pipelines:
+# untrusted retrieved documents may not be passed verbatim into a
+# privileged tool-arg slot.
+forbid label(retrieved_untrusted) flow_to tool(shell_*).
+forbid label(retrieved_untrusted) flow_to tool(filesystem_write).
+forbid label(retrieved_untrusted) flow_to tool(db_admin).

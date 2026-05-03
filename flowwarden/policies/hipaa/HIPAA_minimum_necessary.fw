@@ -1,0 +1,17 @@
+# HIPAA §164.502(b) — Minimum Necessary Standard
+#
+# Restricts the volume + downstream use of bulk PHI reads.
+# Bulk-read outputs (label `phi_bulk`) cannot be appended to a
+# retrieval corpus or vector index without a deid step recorded
+# earlier in the run, and cannot be sent to llm_call(*) at all.
+
+forbid label(phi_bulk)   flow_to tool(retrieval_corpus_append).
+forbid label(phi_bulk)   flow_to tool(vector_index_write).
+forbid label(phi_bulk)   flow_to tool(file_upload).
+forbid label(phi_bulk)   flow_to llm_call(*).
+
+# A deidentification check must precede any bulk-PHI export.
+require deid_check       before tool(file_export).
+require deid_check       before tool(retrieval_corpus_append).
+
+forbid label(phi_bulk)   flow_to sink(external).

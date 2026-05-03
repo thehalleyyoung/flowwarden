@@ -14,3 +14,6 @@
 {"step": 0, "loss": 0.0, "gradient_summary": "pytest -x -q: 358 passed in 8.57s; loss=0.0 at threshold; zero descent steps required."}
 {"step": 0, "loss": 0.0, "gradient_summary": "pytest -x -q: 358 passed in 9.51s; loss=0.0 at threshold; zero descent steps required."}
 {"step": 0, "loss": 0.0, "gradient_summary": "pytest -x -q: 358 passed in 8.21s; loss=0.0 at threshold; zero descent steps required."}
+{"step": 0, "loss": 0.0, "gradient_summary": "pytest -x -q: 468 passed in 13.36s; loss=0.0 at threshold; zero descent steps required."}
+{"step": 0, "loss": 0.0, "gradient_summary": "pytest -x -q: 468 passed in 11.64s; loss=0.0 at threshold; zero descent steps required."}
+{"step": 0, "loss": 0.0, "gradient_summary": "pytest -x -q: 468 passed in 12.54s; loss=0.0 already at threshold; no descent steps required."}

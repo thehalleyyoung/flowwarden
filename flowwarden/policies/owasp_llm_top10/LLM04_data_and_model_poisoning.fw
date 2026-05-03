@@ -1,0 +1,20 @@
+# OWASP LLM04:2025 — Data and Model Poisoning
+#
+# Untrusted training/RLHF/fine-tuning data must not flow into a model
+# update or vector-index write path without provenance. Likewise,
+# crowdsourced or user-provided documents must not silently land in
+# the live retrieval index used at inference time.
+
+forbid label(untrusted)          flow_to tool(finetune_*).
+forbid label(untrusted)          flow_to tool(rlhf_*).
+forbid label(untrusted)          flow_to tool(model_update_*).
+
+forbid label(crowdsourced)       flow_to tool(vector_index_write).
+forbid label(crowdsourced)       flow_to tool(retrieval_corpus_append).
+
+forbid label(unverified_dataset) flow_to tool(finetune_*).
+forbid label(unverified_dataset) flow_to tool(rlhf_*).
+
+# Require coverage on training-data provenance attestations.
+require provenance_coverage(0.95) at sink(model_update_publish).
+require attestation(signed=true)  at sink(model_update_publish).

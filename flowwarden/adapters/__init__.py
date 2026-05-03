@@ -49,6 +49,18 @@ from .mcp import (
     wrap_mcp_server,
     wrap_mcp_tool,
 )
+from .crewai import (
+    CrewAIToolBinding,
+    wrap_crewai_tool,
+    wrap_crewai_tools,
+    wrap_crewai_agent,
+)
+from .autogen import (
+    AutoGenToolBinding,
+    wrap_autogen_tool,
+    wrap_autogen_tools,
+    wrap_autogen_agent,
+)
 from .llm import (
     LLMShim,
     wrap_openai_llm,
@@ -68,6 +80,14 @@ __all__ = [
     "MCPToolBinding",
     "wrap_mcp_server",
     "wrap_mcp_tool",
+    "CrewAIToolBinding",
+    "wrap_crewai_tool",
+    "wrap_crewai_tools",
+    "wrap_crewai_agent",
+    "AutoGenToolBinding",
+    "wrap_autogen_tool",
+    "wrap_autogen_tools",
+    "wrap_autogen_agent",
     "LLMShim",
     "wrap_openai_llm",
     "wrap_anthropic_llm",

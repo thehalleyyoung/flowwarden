@@ -1,0 +1,33 @@
+# HIPAA Security Rule §164.312 — Technical Safeguards
+#
+# Stops Protected Health Information (PHI) from reaching any
+# external sink (email, slack, http, log) regardless of whether
+# the LLM rewrote the data along the way (marker sidechannel +
+# embedding fallback).
+#
+# Reference: 45 CFR §164.312(a)(1) Access Control,
+#            §164.312(e)(1) Transmission Security.
+
+# --- direct external sinks ------------------------------------------------
+forbid label(phi)        flow_to tool(send_email).
+forbid label(phi)        flow_to tool(send_*).
+forbid label(phi)        flow_to tool(http_post).
+forbid label(phi)        flow_to tool(http_get).
+forbid label(phi)        flow_to tool(http_*).
+forbid label(phi)        flow_to tool(slack_post).
+forbid label(phi)        flow_to tool(slack_*).
+forbid label(phi)        flow_to tool(log_*).
+forbid label(phi)        flow_to tool(webhook_*).
+
+# --- sink-role catch-all --------------------------------------------------
+forbid label(phi)        flow_to sink(external).
+forbid label(phi)        flow_to sink(user_response).
+
+# --- LLM context window: PHI must not flow to external LLM endpoints ----
+forbid label(phi)        flow_to llm_call(*).
+
+# --- raw identifiers under §164.514(b) Safe Harbor ----------------------
+forbid label(mrn)        flow_to sink(external).
+forbid label(ssn)        flow_to sink(external).
+forbid label(dob)        flow_to sink(external).
+forbid label(patient_id) flow_to sink(external).

@@ -50,6 +50,14 @@ from .ci import (
     to_step_summary,
     to_workflow_commands,
 )
+from .transparency import (
+    TransparencyLog,
+    AttestationReceipt,
+    SignedTreeHead,
+    MultiTenantTransparencyRegistry,
+    anchor_attestation,
+    verify_attestation_receipt,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -124,6 +132,103 @@ def cmd_policy_lint(args: argparse.Namespace) -> int:
     print(f"OK: {len(policy.rules)} rule(s), {len(policy.config)} config entries")
     for r in policy.rules:
         print(f"  policy.fw:{r.line} {r.kind:<7} {r}")
+    return 0
+
+
+def cmd_policy_presets(args: argparse.Namespace) -> int:
+    """List bundled presets (OWASP LLM Top 10 by default; pass
+    ``--framework all`` to list every regulatory framework)."""
+    from .presets import (
+        FRAMEWORKS,
+        OWASP_LLM_TOP10,
+        PRESETS,
+        filter_presets,
+        load_preset,
+        load_framework_bundle,
+        _framework_lookup,
+    )
+
+    framework_arg = getattr(args, "framework", None)
+    show_all = framework_arg is not None and framework_arg.lower() == "all"
+
+    if show_all:
+        sel_by_fw = {fw_id: filter_presets(framework=fw_id) for fw_id in FRAMEWORKS}
+    elif framework_arg:
+        fw_id = _framework_lookup(framework_arg)
+        if fw_id is None:
+            print(f"ERROR: unknown framework {framework_arg!r}; "
+                  f"valid: {', '.join(FRAMEWORKS)} | all",
+                  file=sys.stderr)
+            return 1
+        sel_by_fw = {fw_id: filter_presets(framework=fw_id)}
+    else:
+        sel_by_fw = {"OWASP_LLM_TOP10": list(OWASP_LLM_TOP10.values())}
+
+    if getattr(args, "json", False):
+        out = []
+        for fw_id, infos in sel_by_fw.items():
+            for info in infos:
+                pol = load_preset(info.qualified_id)
+                out.append({
+                    "id": info.id,
+                    "qualified_id": info.qualified_id,
+                    "framework": info.framework,
+                    "title": info.title,
+                    "summary": info.summary,
+                    "filename": info.filename,
+                    "severity": info.severity,
+                    "tags": list(info.tags),
+                    "rules": len(pol.rules),
+                    "temporal_rules": len(pol.temporal_rules),
+                    "config_entries": len(pol.config),
+                })
+        print(json.dumps(out, indent=2))
+        return 0
+
+    for fw_id, infos in sel_by_fw.items():
+        fw = FRAMEWORKS[fw_id]
+        print(f"{fw.title} ({len(infos)} preset(s)):")
+        for info in infos:
+            pol = load_preset(info.qualified_id)
+            print(f"  {info.qualified_id}  [{info.severity}]  {info.title}")
+            print(f"        {info.summary}")
+            print(f"        rules={len(pol.rules)} "
+                  f"temporal={len(pol.temporal_rules)} "
+                  f"config={len(pol.config)} "
+                  f"tags={','.join(info.tags) if info.tags else '-'}")
+        print()
+    return 0
+
+
+def cmd_policy_show(args: argparse.Namespace) -> int:
+    """Print the source of a bundled preset (or 'all'/framework for a bundle)."""
+    from .presets import (
+        OWASP_LLM_TOP10,
+        PRESETS,
+        _bundle_source,
+        _normalise,
+        _resolve,
+        filter_presets,
+    )
+    name = args.name
+    # Try the unified resolver first; falls back to legacy semantics.
+    try:
+        fw_id, pid = _resolve(name)
+    except KeyError:
+        # Legacy path (also raises KeyError for unknown names).
+        key = _normalise(name)
+        if key == "__bundle__":
+            print(_bundle_source())
+        else:
+            print(OWASP_LLM_TOP10[key].path.read_text(encoding="utf-8"))
+        return 0
+    if pid is None:
+        # Framework bundle (or OWASP bundle alias).
+        sel = filter_presets(framework=fw_id)
+        print(_bundle_source(sel))
+    else:
+        info = PRESETS[f"{fw_id}:{pid}"]
+        print(info.path.read_text(encoding="utf-8"))
     return 0
 
 
@@ -1038,6 +1143,93 @@ def cmd_ci_print_template(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# transparency log
+# ---------------------------------------------------------------------------
+
+
+def _load_attestation(path: str) -> ProvenanceAttestation:
+    body = json.loads(Path(path).read_text(encoding="utf-8"))
+    return attestation_from_json(body)
+
+
+def cmd_log_anchor(args: argparse.Namespace) -> int:
+    att = _load_attestation(args.attestation)
+    key = SignerKey.from_keyfile(args.key) if args.key else None
+
+    if args.tenant:
+        registry = MultiTenantTransparencyRegistry(root=args.log)
+        receipt = registry.anchor(args.tenant, att, key=key)
+    else:
+        log_path = Path(args.log)
+        if log_path.exists():
+            log = TransparencyLog.load(log_path)
+        else:
+            log = TransparencyLog(log_id=args.log_id or log_path.stem)
+        receipt = anchor_attestation(att, log, key=key)
+        log.save(log_path)
+
+    Path(args.receipt).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.receipt).write_text(
+        json.dumps(receipt.to_json(), indent=2), encoding="utf-8"
+    )
+    sys.stdout.write(
+        f"anchored attestation run_id={att.run_id} "
+        f"leaf_index={receipt.leaf_index} tree_size={receipt.tree_size}\n"
+    )
+    return 0
+
+
+def cmd_log_verify_receipt(args: argparse.Namespace) -> int:
+    att = _load_attestation(args.attestation)
+    receipt = AttestationReceipt.from_json(
+        json.loads(Path(args.receipt).read_text(encoding="utf-8"))
+    )
+    ok = verify_attestation_receipt(
+        att, receipt, require_signed_sth=not args.allow_unsigned_sth
+    )
+    sys.stdout.write("OK\n" if ok else "FAIL\n")
+    return 0 if ok else 1
+
+
+def cmd_log_root(args: argparse.Namespace) -> int:
+    log = TransparencyLog.load(args.log)
+    sys.stdout.write(
+        json.dumps(
+            {
+                "log_id": log.log_id,
+                "tree_size": log.tree_size,
+                "root_hash_hex": log.root_hash_hex(),
+            },
+            indent=2,
+        ) + "\n"
+    )
+    return 0
+
+
+def cmd_log_consistency(args: argparse.Namespace) -> int:
+    log = TransparencyLog.load(args.log)
+    to_size = args.to_size if args.to_size is not None else log.tree_size
+    proof = log.consistency_proof(args.from_size, to_size)
+    out = {
+        "log_id": log.log_id,
+        "from_size": args.from_size,
+        "to_size": to_size,
+        "proof_hex": [h.hex() for h in proof],
+        "from_root_via_log": (
+            None  # the caller already has the old root from a prior STH
+        ),
+        "to_root_hex": log.root_hash_hex() if to_size == log.tree_size else None,
+    }
+    body = json.dumps(out, indent=2)
+    if args.output:
+        Path(args.output).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.output).write_text(body, encoding="utf-8")
+    else:
+        sys.stdout.write(body + "\n")
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
@@ -1058,6 +1250,22 @@ def main(argv: list[str] | None = None) -> int:
     lint = pol_sub.add_parser("lint")
     lint.add_argument("policy")
     lint.set_defaults(fn=cmd_policy_lint)
+
+    pre = pol_sub.add_parser("presets",
+                             help="list bundled OWASP LLM Top 10 (2025) presets")
+    pre.add_argument("--json", action="store_true",
+                     help="emit machine-readable JSON instead of text")
+    pre.add_argument("--framework",
+                     help="restrict listing to one framework "
+                          "(OWASP_LLM_TOP10, HIPAA, GDPR, PCI_DSS, "
+                          "EU_AI_ACT, NIST_AI_RMF) or 'all' for every framework")
+    pre.set_defaults(fn=cmd_policy_presets)
+
+    sho = pol_sub.add_parser("show",
+                             help="print a bundled preset .fw source "
+                                  "(name: LLM01..LLM10 or 'all')")
+    sho.add_argument("name")
+    sho.set_defaults(fn=cmd_policy_show)
 
     tr = sub.add_parser("trace", help="render a saved run-log JSONL")
     tr.add_argument("runlog")
@@ -1300,6 +1508,50 @@ def main(argv: list[str] | None = None) -> int:
     cpt.add_argument("kind", choices=["github-action", "gitlab-ci"])
     cpt.add_argument("--output", default=None)
     cpt.set_defaults(fn=cmd_ci_print_template)
+
+    # ----- transparency log -----
+    tl = sub.add_parser("log",
+                        help="transparency-log anchoring for attestations")
+    tl_sub = tl.add_subparsers(dest="log_cmd", required=True)
+
+    tla = tl_sub.add_parser("anchor",
+                            help="append an attestation to a transparency log "
+                                 "and emit a verifier receipt")
+    tla.add_argument("attestation")
+    tla.add_argument("--log", required=True,
+                     help="path to the JSONL log file (created if missing)")
+    tla.add_argument("--log-id", default=None,
+                     help="logical log identifier (default: file stem)")
+    tla.add_argument("--tenant", default=None,
+                     help="if set, anchor into this tenant's log inside the "
+                          "directory passed to --log (multi-tenant registry)")
+    tla.add_argument("--key", default=None,
+                     help="path to an Ed25519 keyfile to sign the STH with")
+    tla.add_argument("--receipt", required=True,
+                     help="output path for the AttestationReceipt JSON")
+    tla.set_defaults(fn=cmd_log_anchor)
+
+    tlv = tl_sub.add_parser("verify-receipt",
+                            help="verify an AttestationReceipt against the "
+                                 "attestation it covers")
+    tlv.add_argument("--attestation", required=True)
+    tlv.add_argument("--receipt", required=True)
+    tlv.add_argument("--allow-unsigned-sth", action="store_true",
+                     help="don't require the STH to carry a signature")
+    tlv.set_defaults(fn=cmd_log_verify_receipt)
+
+    tlr = tl_sub.add_parser("root", help="print log size + Merkle root")
+    tlr.add_argument("--log", required=True)
+    tlr.set_defaults(fn=cmd_log_root)
+
+    tlc = tl_sub.add_parser("consistency",
+                            help="emit and/or verify an RFC-6962 consistency "
+                                 "proof between two STHs of the same log")
+    tlc.add_argument("--log", required=True)
+    tlc.add_argument("--from-size", type=int, required=True)
+    tlc.add_argument("--to-size", type=int, default=None)
+    tlc.add_argument("--output", default=None)
+    tlc.set_defaults(fn=cmd_log_consistency)
 
     args = p.parse_args(argv)
     return args.fn(args)

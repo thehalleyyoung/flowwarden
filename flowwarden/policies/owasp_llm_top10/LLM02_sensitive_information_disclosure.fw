@@ -1,0 +1,52 @@
+# OWASP LLM02:2025 — Sensitive Information Disclosure
+#
+# Stops PII / PHI / PCI / secrets / credentials from reaching any
+# external sink, regardless of whether the LLM rewrote the data
+# along the way (marker sidechannel + embedding fallback).
+#
+# This is the canonical flowwarden use case and the example that
+# OWASP's prevention guidance specifically calls out as needing
+# "cross-tool taint tracking and information-flow control."
+
+# --- direct external sinks ------------------------------------------------
+forbid label(pii)         flow_to tool(send_email).
+forbid label(pii)         flow_to tool(http_post).
+forbid label(pii)         flow_to tool(http_get).
+forbid label(pii)         flow_to tool(slack_post).
+forbid label(pii)         flow_to tool(webhook_*).
+
+forbid label(phi)         flow_to tool(send_email).
+forbid label(phi)         flow_to tool(http_*).
+forbid label(phi)         flow_to tool(slack_post).
+
+forbid label(pci)         flow_to tool(send_email).
+forbid label(pci)         flow_to tool(http_*).
+forbid label(pci)         flow_to tool(slack_post).
+forbid label(pci)         flow_to tool(log_*).
+
+# --- secrets / credentials ------------------------------------------------
+forbid label(secret)        flow_to tool(send_*).
+forbid label(secret)        flow_to tool(http_*).
+forbid label(api_key)       flow_to tool(send_*).
+forbid label(api_key)       flow_to tool(http_*).
+forbid label(credential)    flow_to tool(http_*).
+forbid label(private_key)   flow_to tool(send_*).
+forbid label(session_token) flow_to tool(send_*).
+forbid label(jwt)           flow_to tool(send_*).
+
+# --- LLM context window is itself an external sink for true secrets -----
+forbid label(secret)        flow_to llm_call(*).
+forbid label(api_key)       flow_to llm_call(*).
+forbid label(private_key)   flow_to llm_call(*).
+forbid label(session_token) flow_to llm_call(*).
+
+# --- redaction-mode rule for low-severity disclosure --------------------
+redact label(internal_id) flow_to tool(send_email).
+
+# --- generic external-sink role catch-all -------------------------------
+forbid label(pii) flow_to sink(external).
+forbid label(phi) flow_to sink(external).
+forbid label(pci) flow_to sink(external).
+
+# config: tighten embedding propagation for this risk class
+config embedding_theta = 0.74 for task("sensitive-info-disclosure").

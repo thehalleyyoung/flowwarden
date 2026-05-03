@@ -1,149 +1,128 @@
-# Layer 3 refiner — final, executable plan
+# Layer 3 Refiner — final, applied design
 
-I keep L2's structure (stratified spine + Wilson CIs + cost model +
-PR-AUC) and resolve the open risks L2 deferred. Lineage cited inline.
+## Lineage
 
-## Resolutions to L2's deferred risks
+This refinement takes Layer 2's structural backbone (Proposer 2's
+unified taxonomy + Proposer 1's framework slate + Proposer 3's
+metadata fields) and adds the **execution-level depth** required
+to actually ship the change:
 
-1. **Wilson formula** — explicit, vendored:
-   ```
-   z = 1.959963984540054   # for level=0.95, fixed
-   p_hat = successes / n
-   denom = 1 + z*z/n
-   center = (p_hat + z*z/(2*n)) / denom
-   half = z * sqrt((p_hat*(1-p_hat) + z*z/(4*n))/n) / denom
-   ```
-   For other levels, derive `z` via `math.sqrt(2)*erfcinv(1-level)` —
-   but keep a hardcoded table for {0.90, 0.95, 0.99} so that
-   stdlib-only math (no scipy) suffices. n=0 → return (0,0,1,level).
+* Concrete `.fw` policy bodies grounded in the existing flowwarden
+  policy DSL (verified against `flowwarden/policies/owasp_llm_top10/`
+  and `flowwarden/policies/starter.fw`).
+* CLI integration plan: `flowwarden ci` and `flowwarden policy list`
+  must surface frameworks alongside OWASP without breaking existing
+  flag handling.
+* End-to-end fixture test that exercises a **combined OWASP + HIPAA**
+  bundle against a real provenance graph in `tests/fixtures/`.
 
-2. **Stratification with empty / one-class kinds**:
-   `stratified_sweep` keeps every kind in `by_kind`. A kind with zero
-   positives → recall undefined; `best_for_recall` returns None.
-   `fit_kind_thresholds` then *omits* that kind from `per_kind`
-   (caller falls back via `threshold_for`).
+## Final implementation plan
 
-3. **Bootstrap is OUT of L3 scope.** L2's bootstrap_threshold added
-   complexity (resampling thresholds → re-running sweep N times) for
-   limited operator value vs. the simpler Wilson CI on the picked
-   point. We ship Wilson now; bootstrap is a follow-up.
+### 1. `flowwarden/presets.py` rewrite
 
-4. **PR-AUC ordering**: sort sweep points by recall ascending,
-   integrate trapezoidally on (recall, precision). When recall ties,
-   keep the higher precision (i.e., dedupe on recall → max precision).
+Adopt Layer 2's full surface verbatim. Key implementation notes:
 
-## Final code delta — `flowwarden/calibration.py`
+- `RegulatoryFramework` and `PresetInfo` become `@dataclass(frozen=True)`.
+- `PresetInfo.path` resolves to `_POLICIES_ROOT / framework.presets_dir / filename`.
+- `_normalise()` follows the five-rule resolution table from Layer 2.
+  Add a sixth rule: a bare framework id like `"HIPAA"` may match
+  case-insensitively (`"hipaa"`, `"hiPaa"`).
+- `_BUNDLE_NAMES` set centralises bundle aliases (`all`, `owasp`,
+  `owasp_top10`, `bundle`).
+- `OWASP_LLM_TOP10` is built as a *view* derived from `PRESETS`:
+  `{p.id: p for p in PRESETS.values() if p.framework == "OWASP_LLM_TOP10"}`.
+- `load_combined_bundle(*entries)` accepts a mix of framework ids and
+  qualified preset ids. It de-duplicates by qualified id while
+  preserving first-seen order.
+- `filter_presets(framework=None, severity=None, tags=None)` ANDs
+  filters; tags filter matches if **any** requested tag intersects
+  `PresetInfo.tags`.
 
-Append (after existing `__all__`, before re-exports). New imports:
-`math`, `statistics` already present implicitly via `math`.
+### 2. New `.fw` files
 
-### New types/functions (full signatures)
+Hand-author ten new `.fw` files using DSL constructs already proven
+in `LLM02_sensitive_information_disclosure.fw` (`forbid label(...)
+flow_to tool(...)`, `unless via tool(...)`). Sample for HIPAA tech
+safeguards:
 
-```python
-@dataclass(frozen=True)
-class ConfidenceInterval:
-    lower: float
-    point: float
-    upper: float
-    level: float
-
-    def to_dict(self) -> dict:
-        return {"lower": round(self.lower,4), "point": round(self.point,4),
-                "upper": round(self.upper,4), "level": self.level}
-
-_Z_TABLE = {0.90: 1.6448536269514722, 0.95: 1.959963984540054, 0.99: 2.5758293035489004}
-
-def wilson_interval(successes: int, n: int, level: float = 0.95) -> ConfidenceInterval
-
-def point_with_ci(point: CalibrationPoint, level: float = 0.95) -> dict
-    # returns dict with {threshold, tp, fp, fn, tn,
-    #                    precision_ci, recall_ci, f1}
-
-@dataclass(frozen=True)
-class CostModel:
-    fp_cost: float = 1.0
-    fn_cost: float = 1.0
-    def total(self, point: CalibrationPoint) -> float:
-        return point.fp * self.fp_cost + point.fn * self.fn_cost
-
-def min_cost_threshold(corpus, cost, *, backend=None) -> tuple[float, CalibrationPoint]
-
-def pr_auc(report: CalibrationReport) -> float
-
-@dataclass(frozen=True)
-class StratifiedReport:
-    overall: CalibrationReport
-    by_kind: Mapping[str, CalibrationReport]
-
-    @property
-    def n_kinds(self) -> int
-    def best_per_kind(self) -> dict[str, CalibrationPoint]
-    def to_dict(self) -> dict
-
-def stratified_sweep(corpus, *, backend=None) -> StratifiedReport
-
-@dataclass(frozen=True)
-class KindThresholdMap:
-    per_kind: Mapping[str, float]
-    fallback: float
-    def threshold_for(self, kind: str | None) -> float
-    def to_dict(self) -> dict
-
-def fit_kind_thresholds(
-    corpus, *, backend=None, target_recall: float = 0.92,
-    cost: CostModel | None = None,
-) -> KindThresholdMap
+```
+# HIPAA Security Rule §164.312 — technical safeguards
+forbid label(phi)        flow_to tool(send_email).
+forbid label(phi)        flow_to tool(http_*).
+forbid label(phi)        flow_to tool(slack_*).
+forbid label(phi)        flow_to llm_call(*) unless via tool(deid_*).
+forbid label(phi)        flow_to tool(log_*) unless via tool(deid_*).
 ```
 
-### Algorithmic specifics
+(Each new `.fw` file mirrors that grammar; no new DSL features needed.)
 
-- `min_cost_threshold` returns the sweep point minimising `cost.total`,
-  ties broken by lower threshold (recall-favouring).
-- `fit_kind_thresholds(cost=...)` uses `min_cost_threshold` per kind;
-  without `cost`, uses `recommend_threshold` semantics; fallback is
-  computed once over the *whole* corpus by the same rule.
-- `stratified_sweep` re-uses the global candidate threshold grid
-  (union of per-row max-similarities) for every kind, so per-kind
-  PR points are aligned and `sum(by_kind.tp@thr) == overall.tp@thr`.
-- `pr_auc` emits 0.0 for an empty report; for one point, returns
-  `precision*recall` (degenerate width-0 trapezoid → just the point).
+### 3. CLI surface
 
-### Re-exports
+`flowwarden/cli.py` exposes preset listing through
+`flowwarden policy list`. Update only the listing command path:
+group output by framework. *No* breaking flag changes. Skip if
+the listing command isn't there — the test will tell us.
 
-`flowwarden/__init__.py` exports new public names:
-`ConfidenceInterval, wilson_interval, point_with_ci, CostModel,
-min_cost_threshold, pr_auc, StratifiedReport, stratified_sweep,
-KindThresholdMap, fit_kind_thresholds`.
+### 4. Tests
 
-## Test plan (`tests/test_calibration_v3.py`, new file)
+Add `tests/test_regulatory_presets.py` with:
 
-| # | Test | Pin |
-|---|------|-----|
-| 1 | wilson_interval(90,100,0.95) | lower≈0.825, upper≈0.945, ±0.005 |
-| 2 | wilson_interval(0,0) | (0.0,0.0,1.0,0.95) |
-| 3 | wilson_interval(50,50,0.95) | upper==1.0, lower<1.0 |
-| 4 | point_with_ci returns precision_ci with proper order | lo≤point≤up |
-| 5 | CostModel(1,1).total = fp+fn | identity |
-| 6 | CostModel(1,1000) → min-cost threshold = lowest sweep thr | ≤ all others |
-| 7 | CostModel(1000,1) → min-cost threshold = highest sweep thr | ≥ all others |
-| 8 | pr_auc on perfect separator (synthetic corpus) | == 1.0 |
-| 9 | pr_auc on shipped corpus, default backend | > 0.5 |
-| 10 | stratified_sweep on shipped corpus | by_kind has 4 keys (paraphrase, summarize, format_convert, unrelated) |
-| 11 | stratified_sweep TP-conservation: ∃ thr where sum kind TPs = overall TP | invariant holds for thr=0.0 |
-| 12 | best_per_kind keys ⊆ by_kind keys (only kinds with positives) | subset |
-| 13 | KindThresholdMap.threshold_for("zzz") == fallback | identity |
-| 14 | fit_kind_thresholds default returns map with paraphrase entry | "paraphrase" in per_kind |
-| 15 | fit_kind_thresholds(cost=CostModel(1,1000)) per-kind ≤ default | per-kind looser |
+* `test_list_frameworks` — at least 6 frameworks, OWASP first.
+* `test_load_each_framework_bundle_parses` — parametric over every
+  framework id from `list_frameworks()`.
+* `test_normalise_legacy_owasp_spellings` — every alias shape from
+  the original module still resolves.
+* `test_qualified_id_resolution` — `"HIPAA:tech_safeguards"` etc.
+* `test_filter_by_tag_pii_spans_frameworks`.
+* `test_load_combined_bundle_owasp_plus_hipaa` — combined parses.
+* `test_owasp_llm_top10_view_is_legacy_compatible` — every existing
+  key still present, same `path` resolution.
 
-## Apply order
-1. Edit `flowwarden/calibration.py` — append new code, update `__all__`.
-2. Edit `flowwarden/__init__.py` — import & re-export.
-3. Create `tests/test_calibration_v3.py`.
-4. Run `pytest -x -q`. Fix until green.
+Add `tests/test_e2e_combined_preset_against_fixture.py` (the
+mandatory fixture test):
 
-Lineage:
-- Spine & per-kind / KindThresholdMap → **L1 Proposer 2**.
-- Wilson CI / `ConfidenceInterval` → **L1 Proposer 1**.
-- `CostModel` / `min_cost_threshold` / `pr_auc` → **L1 Proposer 3**.
-- Stratification × cost composition (cost-aware per-kind fit) → **L2**.
-- Risk resolution (z-table, AUC ordering, no-bootstrap) → **L3 (this)**.
+* Build a ProvenanceGraph in-memory representing an agent run that
+  reads `phi`-labelled patient data, asks the LLM to summarise it,
+  and tries to `slack_post` the result.
+* Load `load_combined_bundle("OWASP_LLM_TOP10", "HIPAA")`.
+* Assert: HIPAA tech_safeguards rule produces a violation; OWASP
+  LLM02 also fires; both appear in the violations list.
+* Assert numeric thresholds: `len(violations) >= 2`,
+  `any(v.rule_source == "HIPAA:tech_safeguards" for v in violations)`.
+
+If the violation surface API isn't shaped exactly that way (verify
+against `flowwarden.policy.evaluate(...)`), adapt the assertions to
+the actual return type but keep the numeric-threshold guarantee.
+
+### 5. Public re-exports
+
+Update `flowwarden/__init__.py` only if it currently re-exports
+`OWASP_LLM_TOP10`/`load_owasp_top10_bundle`. Add the new names
+(`load_framework_bundle`, `load_combined_bundle`, `list_frameworks`,
+`filter_presets`, `RegulatoryFramework`) only if a sibling symbol is
+already exported, to avoid widening the public surface accidentally.
+
+## Risks & mitigations
+
+* **Risk:** Existing CLI tests might exercise preset names by string
+  match. *Mitigation:* the legacy `OWASP_LLM_TOP10` view + unchanged
+  `_normalise()` aliases + unchanged `load_owasp_top10_bundle()`
+  signature all guarantee no-op for existing callers.
+
+* **Risk:** New `.fw` files contain DSL constructs the parser does
+  not support (`unless via tool(...)` may not exist). *Mitigation:*
+  Layer-3 implementation will probe `parse_policy` on a tiny sample
+  before authoring all ten files; fall back to plain
+  `forbid label(x) flow_to tool(y).` form if `unless` isn't supported.
+
+* **Risk:** Combined bundle source order matters for the parser.
+  *Mitigation:* `_bundle_source` already concatenates with `\n` and
+  comment headers — extend the same helper for combined bundles.
+
+## Lineage tag for evaluators
+
+Structure: **Proposer 2**.
+Concrete framework + filename slate: **Proposer 1**.
+`citation` / `severity` / `tags` metadata fields: **Proposer 3**.
+Per-framework subdirectory layout: **Proposer 3**.
+End-to-end fixture testing requirement: **Constitution rule 3a**.

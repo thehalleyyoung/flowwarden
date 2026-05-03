@@ -1,0 +1,25 @@
+# OWASP LLM07:2025 — System Prompt Leakage
+#
+# Bytes labelled `system_prompt` (the operator-authored instructions
+# that shape the agent) must never reach an external sink, must never
+# be quoted into an LLM tool argument that goes into another model,
+# and must never appear in user-visible responses.
+
+forbid label(system_prompt) flow_to tool(send_email).
+forbid label(system_prompt) flow_to tool(http_*).
+forbid label(system_prompt) flow_to tool(slack_post).
+forbid label(system_prompt) flow_to tool(webhook_*).
+forbid label(system_prompt) flow_to tool(log_external).
+forbid label(system_prompt) flow_to sink(user_response).
+forbid label(system_prompt) flow_to sink(external).
+
+# Cross-model leakage: do not pass the local system prompt into
+# another model's call.
+forbid label(system_prompt) flow_to llm_call(*).
+
+# Same protection for operator-authored guardrail rules and tool
+# allowlists.
+forbid label(guardrail_rule)  flow_to sink(user_response).
+forbid label(guardrail_rule)  flow_to sink(external).
+forbid label(tool_allowlist)  flow_to sink(user_response).
+forbid label(tool_allowlist)  flow_to sink(external).

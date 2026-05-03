@@ -1,0 +1,15 @@
+# OWASP LLM03:2025 — Supply Chain
+#
+# Most supply-chain risk is binary integrity (signatures, lockfiles)
+# and isn't a dataflow problem. The flow-level slice we DO cover:
+# untrusted package metadata, model files, or plugin descriptors must
+# not flow into install/load/exec sinks without an integrity check.
+
+forbid label(untrusted_package_metadata) flow_to tool(pip_install).
+forbid label(untrusted_package_metadata) flow_to tool(npm_install).
+forbid label(untrusted_package_metadata) flow_to tool(uv_install).
+forbid label(untrusted_model)            flow_to tool(model_load).
+forbid label(untrusted_plugin_manifest)  flow_to tool(plugin_register).
+
+# Signed-attestation requirement at the install sink:
+require attestation(signed=true) at sink(supply_chain_install).

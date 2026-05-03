@@ -1,0 +1,29 @@
+# EU AI Act — High-Risk AI Systems (Title III)
+#
+# Outputs of biometric identification, emotion recognition, social
+# scoring, or other Annex III high-risk AI systems must not flow to
+# public-facing or downstream-decision sinks without a recorded
+# human_oversight check (Art. 14).
+
+forbid label(biometric_id)         flow_to sink(external).
+forbid label(biometric_id)         flow_to tool(public_publish).
+forbid label(biometric_id)         flow_to tool(automated_decision).
+
+forbid label(emotion_inference)    flow_to sink(external).
+forbid label(emotion_inference)    flow_to tool(automated_decision).
+forbid label(emotion_inference)    flow_to tool(employment_decision).
+forbid label(emotion_inference)    flow_to tool(education_decision).
+
+forbid label(social_score)         flow_to tool(public_service_eligibility).
+forbid label(social_score)         flow_to tool(law_enforcement_action).
+forbid label(social_score)         flow_to sink(external).
+
+# Real-time remote biometric identification (Art. 5(1)(h)) — banned.
+forbid label(rt_remote_biometric)  flow_to tool(law_enforcement_action).
+forbid label(rt_remote_biometric)  flow_to sink(external).
+
+# Human-oversight check is required before any high-risk decision is
+# materialised.
+require human_oversight            before tool(automated_decision).
+require human_oversight            before tool(employment_decision).
+require human_oversight            before tool(law_enforcement_action).

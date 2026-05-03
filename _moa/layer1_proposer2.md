@@ -1,67 +1,68 @@
-# Proposer 2 — Per-kind / stratified analysis framing
+# Proposer 2 — "Unified taxonomy" framing
 
-## Target module
-`flowwarden/calibration.py`.
+**Module:** `flowwarden/presets.py`
 
-## Problem
-The corpus contains rows tagged with `kind` (e.g. `paraphrase`,
-`summarise`, `translate`). The current `sweep()` collapses them all
-into one PR curve. An operator who deploys flowwarden to an agent
-that mostly *summarises* tool outputs cannot tell:
+**Improvement theme:** Replace the implicit OWASP-only registry
+with a unified `RegulatoryFramework` taxonomy. Every preset (OWASP
+or otherwise) belongs to exactly one framework; preset lookup,
+loading, and bundling go through the framework abstraction.
 
-1. What the per-kind precision/recall is at the picked threshold.
-2. Whether one kind is dragging the overall F1 down.
-3. Whether the threshold should be a *function of kind*.
-
-The `_RowScore.kind` field is already populated but never consumed.
-
-## Proposed surface
+## New types
 
 ```python
 @dataclass(frozen=True)
-class StratifiedReport:
-    overall: CalibrationReport
-    by_kind: dict[str, CalibrationReport]   # kind -> sub-report
-    n_kinds: int
-
-    def best_per_kind(self) -> dict[str, CalibrationPoint]:
-        """Best F1 point inside each kind."""
-
-def stratified_sweep(
-    corpus: Iterable[dict],
-    *,
-    backend: EmbeddingBackend | None = None,
-) -> StratifiedReport:
-    """Run sweep() globally AND per kind, sharing a common candidate
-    threshold grid so the per-kind points are comparable."""
+class RegulatoryFramework:
+    id: str                 # "OWASP_LLM_TOP10", "HIPAA", "GDPR", ...
+    title: str              # human-readable
+    short: str              # "owasp", "hipaa", ...
+    citation: str           # canonical URL or doc id
+    presets_dir: str        # subdir under flowwarden/policies/
 
 @dataclass(frozen=True)
-class KindThresholdMap:
-    """Threshold per kind + a fallback for unknown kinds."""
-    per_kind: dict[str, float]
-    fallback: float
-
-    def threshold_for(self, kind: str | None) -> float: ...
-
-def fit_kind_thresholds(
-    corpus: Iterable[dict],
-    *,
-    backend: EmbeddingBackend | None = None,
-    target_recall: float = 0.92,
-) -> KindThresholdMap:
-    """Per-kind recommend_threshold; fallback = global recommendation."""
+class PresetInfo:
+    id: str
+    title: str
+    summary: str
+    filename: str
+    framework: str          # FK to RegulatoryFramework.id
+    severity: str           # "critical" | "high" | "medium"
+    tags: tuple[str, ...]   # ("pii", "exfiltration", "external_sink")
 ```
 
-## Tests
-- Stratified sweep: `report.by_kind.keys()` matches distinct kinds.
-- `stratified_sweep` per-kind PR is consistent — sum of per-kind
-  TP equals overall TP at any common threshold.
-- `fit_kind_thresholds` always returns a fallback even if a kind has
-  zero positive examples (skips kind with `should_recover` all False).
+## Single registry
+
+```python
+FRAMEWORKS: dict[str, RegulatoryFramework] = { ... }
+PRESETS:    dict[str, PresetInfo] = { ... }   # global, fully-qualified ids
+                                              # like "HIPAA:tech_safeguards"
+```
+
+## Public API (replaces ad-hoc OWASP-only API)
+
+```python
+list_frameworks()                                  -> list[str]
+list_presets(framework: str | None = None)         -> list[str]
+preset_info(qualified_id: str)                     -> PresetInfo
+load_preset(qualified_id: str)                     -> Policy
+load_framework_bundle(framework: str)              -> Policy
+load_combined_bundle(*frameworks_or_presets)       -> Policy
+filter_presets(*, framework=None, severity=None,
+               tags=None)                          -> list[PresetInfo]
+```
+
+Backward compatibility: keep `OWASP_LLM_TOP10` symbol and existing
+`load_owasp_top10_bundle()`; rebuild them as views over the unified
+registry.
 
 ## Why this framing
-The per-kind dimension is structural: paraphrase is intrinsically
-easier than translation. A single global threshold over-shoots one
-and under-shoots the other. This is the highest-leverage extension
-because it directly informs runtime behaviour (the runtime can pick a
-threshold per call given the LLM's declared rewrite kind).
+
+The taxonomy makes filtering / discovery trivial: "give me every
+preset tagged `pii` across all frameworks" is one call. CLI `--list`
+output groups by framework. The `severity` field lets `flowwarden ci`
+escalate non-critical findings to warnings.
+
+## Drawbacks
+
+More code up front. `load_combined_bundle("OWASP", "HIPAA:tech_safeguards")`
+mixed argument shape needs care. Migration risk: every existing test
+using `OWASP_LLM_TOP10[...]` must keep working unchanged.

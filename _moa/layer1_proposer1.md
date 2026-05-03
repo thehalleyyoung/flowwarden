@@ -1,58 +1,58 @@
-# Proposer 1 — Statistical rigor framing
+# Proposer 1 — "Parallel registries" framing
 
-## Target module
-`flowwarden/calibration.py`.
+**Module:** `flowwarden/presets.py`
 
-## Problem
-The current sweep returns point estimates only. An operator picking a
-threshold from a 200-row corpus has no idea whether the chosen
-operating point is meaningful or noise. There is no way to:
+**Improvement theme:** Add side-by-side regulatory-framework preset
+bundles next to the existing `OWASP_LLM_TOP10` registry, modelled as
+*independent* frozen dicts keyed by framework id (HIPAA, GDPR,
+PCI_DSS, EU_AI_ACT, NIST_AI_RMF). Each framework declares one or
+more `PresetInfo` entries pointing at `.fw` files under
+`flowwarden/policies/<framework_dir>/`.
 
-1. Report a confidence interval on precision/recall at the picked
-   threshold.
-2. Detect when the corpus is too small to discriminate two backends.
-3. Compare two `BackendSelection`s as "significantly different".
-
-## Proposed surface
-
-Add to `flowwarden/calibration.py`:
+## Surface
 
 ```python
-@dataclass(frozen=True)
-class ConfidenceInterval:
-    lower: float
-    point: float
-    upper: float
-    level: float  # e.g. 0.95
+HIPAA: dict[str, PresetInfo]
+GDPR:  dict[str, PresetInfo]
+PCI_DSS: dict[str, PresetInfo]
+EU_AI_ACT: dict[str, PresetInfo]
+NIST_AI_RMF: dict[str, PresetInfo]
 
-def wilson_interval(successes: int, n: int, level: float = 0.95) -> ConfidenceInterval:
-    """Wilson score interval for a binomial proportion."""
-
-def point_with_ci(point: CalibrationPoint, level: float = 0.95) -> dict:
-    """Return precision / recall / F1 with Wilson 95% CIs as dict."""
-
-def bootstrap_threshold(
-    corpus: Iterable[dict],
-    *,
-    backend: EmbeddingBackend | None = None,
-    target_recall: float = 0.92,
-    n_resamples: int = 200,
-    rng_seed: int = 0,
-) -> ConfidenceInterval:
-    """Bootstrap a CI for the recommended threshold by resampling rows."""
+list_frameworks() -> list[str]            # ["OWASP", "HIPAA", "GDPR", ...]
+list_framework_presets(fw: str) -> list[str]
+load_framework_bundle(fw: str) -> Policy  # union of one framework
 ```
 
-Rationale: Wilson over Wald — narrow corpora produce tp+fp small, and
-Wald collapses to (0,1) or worse goes negative. Bootstrap over
-threshold uses deterministic seed for reproducibility.
+`load_preset(name)` keeps backward compat — falls through to OWASP
+when an id is unprefixed; supports `"HIPAA:tech_safeguards"` syntax.
 
-## Tests
-- Wilson interval on n=100, p=0.9 ≈ (0.825, 0.945). Pin to
-  ±0.01 tolerance.
-- Bootstrap CI on the shipped corpus narrows as `n_resamples` grows.
-- `point_with_ci(p)` returns dict with `recall_ci` keys etc.
+## .fw files (proposed concrete content)
+
+* `policies/hipaa/HIPAA_technical_safeguards.fw`     — PHI to any
+  external sink forbidden; PHI to LLM context only allowed if
+  `tool(deid_*)` appears earlier in the run.
+* `policies/hipaa/HIPAA_minimum_necessary.fw`        — bulk PHI
+  reads (>N records) cannot flow to retrieval-augmentation sinks.
+* `policies/gdpr/GDPR_article6_lawful_basis.fw`     — personal_data
+  with no consent_recorded label may not flow to processing tools.
+* `policies/gdpr/GDPR_article17_erasure.fw`         — labels carrying
+  `subject_erasure_requested` must short-circuit storage sinks.
+* `policies/pci_dss/PCI_DSS_3_2_1_requirement_3.fw` — pan/cvv
+  to any non-PCI-scoped sink forbidden.
+* `policies/eu_ai_act/EU_AI_ACT_high_risk.fw`       — biometric,
+  emotion-inference outputs cannot flow to public sinks.
+* `policies/nist_ai_rmf/NIST_AI_RMF_govern_map.fw`  — labelled
+  unverified-claim outputs cannot reach decision-support sinks.
 
 ## Why this framing
-Calibration is fundamentally a statistics problem. Adding confidence
-intervals turns the existing point-estimate API into one that
-operators can actually trust at the boundary of the corpus size.
+
+Mirrors the existing OWASP module exactly so reviewers immediately
+understand the pattern. Each framework's `.fw` file stays
+hand-curated (no auto-generation).
+
+## Drawbacks
+
+Code duplication: five near-identical `load_<framework>_bundle()`
+functions. If we ever add a sixth framework we touch the public API
+again. The composition story across frameworks (load OWASP + HIPAA
+in one Policy) requires a separate ad-hoc helper.

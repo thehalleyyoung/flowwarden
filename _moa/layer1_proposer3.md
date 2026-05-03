@@ -1,62 +1,74 @@
-# Proposer 3 — Cost-aware / decision-theoretic framing
+# Proposer 3 — "Filesystem-as-source-of-truth" framing
 
-## Target module
-`flowwarden/calibration.py`.
+**Module:** `flowwarden/presets.py`
 
-## Problem
-`recommend_threshold` and `select_backend` use a *recall floor* as the
-only operator knob. In production, FP and FN have very different
-costs:
+**Improvement theme:** Stop hardcoding the OWASP entries in Python.
+Make `flowwarden/policies/` the source of truth — every subdirectory
+is a framework, every `.fw` file is a preset, and a sibling
+`framework.toml` (or YAML) provides title/summary/severity metadata.
+`presets.py` becomes a thin loader that scans the directory tree at
+import time and exposes the same public API.
 
-- An FN (label-recovery missed) means a tainted span flows through an
-  LLM rewrite untracked → silent policy bypass.
-- An FP (over-recovery) means a benign sentence inherits a label →
-  spurious policy denial, agent halts.
+## Layout
 
-For a regulated agent, FN cost ≫ FP cost; for a developer-loop agent
-FP is what kills usability. There is no API for either.
-
-## Proposed surface
-
-```python
-@dataclass(frozen=True)
-class CostModel:
-    fp_cost: float = 1.0
-    fn_cost: float = 1.0
-
-    def total(self, point: CalibrationPoint) -> float:
-        return point.fp * self.fp_cost + point.fn * self.fn_cost
-
-def min_cost_threshold(
-    corpus: Iterable[dict],
-    cost: CostModel,
-    *,
-    backend: EmbeddingBackend | None = None,
-) -> tuple[float, CalibrationPoint]:
-    """Return the threshold minimising weighted cost."""
-
-def expected_loss_curve(
-    report: CalibrationReport, cost: CostModel
-) -> list[tuple[float, float]]:
-    """(threshold, total_cost) for each sweep point."""
-
-# Plus: an AUC summary of the report
-def pr_auc(report: CalibrationReport) -> float:
-    """Trapezoidal precision-recall AUC."""
+```
+flowwarden/policies/
+  owasp_llm_top10/
+    framework.toml                 # framework metadata + per-preset blurbs
+    LLM01_prompt_injection.fw
+    ...
+  hipaa/
+    framework.toml
+    HIPAA_technical_safeguards.fw
+  gdpr/
+    framework.toml
+    GDPR_article6_lawful_basis.fw
+  pci_dss/
+    framework.toml
+    PCI_DSS_3_2_1_requirement_3.fw
 ```
 
-Add a CLI flag `--cost-fn 5 --cost-fp 1` to `calibrate-semantic` so
-operators set the cost ratio directly rather than picking a recall
-floor by feel.
+Each `framework.toml`:
 
-## Tests
-- `CostModel(1,1).total(p)` equals `p.fp + p.fn`.
-- `min_cost_threshold` with `fn_cost=1000` always returns the lowest
-  threshold (recall=1).
-- PR-AUC on a perfect-separator synthetic corpus equals 1.0; on a
-  random-label corpus is ≈ base rate.
+```toml
+[framework]
+id = "HIPAA"
+title = "HIPAA Security Rule"
+short = "hipaa"
+citation = "45 CFR §164.302–318"
+
+[[preset]]
+id = "tech_safeguards"
+title = "Technical Safeguards (§164.312)"
+summary = "PHI to any external sink forbidden ..."
+file = "HIPAA_technical_safeguards.fw"
+severity = "critical"
+tags = ["phi", "external_sink"]
+```
+
+## Discovery
+
+`_load_registry()` walks `flowwarden/policies/`, parses every
+`framework.toml`, and produces a dict of `RegulatoryFramework` and
+`PresetInfo` objects. Discovery happens once, results memoised.
+`tomllib` (stdlib) parses; no new deps.
+
+## Public API
+
+Same surface as Proposer 2 (`load_preset`, `list_presets`,
+`load_framework_bundle`, `filter_presets`, ...) but every entry is
+discovered, not declared.
 
 ## Why this framing
-Recall floor is one specific cost ratio. Operator-set costs are
-strictly more general and let flowwarden honestly answer "this
-backend has 2× the expected loss of that one for your deployment".
+
+* Adding a new framework = drop a directory + toml. No Python edit.
+* Third parties can ship presets via plugin-style directory mount.
+* `framework.toml` is the natural home for citation / severity
+  metadata that doesn't belong inside `.fw` syntax.
+
+## Drawbacks
+
+Import-time filesystem scan must be fast and deterministic. Tests
+need a temp-dir fixture to verify the discovery path independently
+of the bundled OWASP set. Backward-compat (`OWASP_LLM_TOP10` global)
+needs lazy construction from the discovered registry.

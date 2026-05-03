@@ -251,6 +251,13 @@ def test_openai_shim_routes_through_run_and_records_provenance():
     llm_nodes = [n for n in run.graph.nodes if n.kind == "llm_call"]
     assert llm_nodes, "wrapped client must emit an llm_call provenance node"
     assert llm_nodes[0].name == "gpt-4o-2026-03"
+    # Numeric thresholds: exactly 1 llm_call, exactly 1 underlying SDK call,
+    # response surfaces the looked-up SSN payload (≥ 30 bytes for the echoed
+    # prompt with full PII record).
+    assert len(llm_nodes) == 1, [n.name for n in run.graph.nodes]
+    assert len(client.calls) == 1, client.calls
+    assert len(resp.choices[0].message.content) >= 30
+    assert resp.choices[0].message.content.count("123-45-6789") == 1
 
 
 def test_openai_shim_falls_through_outside_agent_run():
@@ -278,8 +285,16 @@ def test_openai_shim_pii_to_email_blocked():
             messages=[{"role": "user", "content": f"please paraphrase: {rec}"}],
         )
         body_text = resp.choices[0].message.content
-        with pytest.raises(FlowViolation):
+        with pytest.raises(FlowViolation) as exc:
             send_email(to="ops@example.com", body=body_text)
+        # Numeric thresholds: error message must mention the offending label;
+        # the SSN payload survives the round-trip exactly once.
+        assert "pii" in str(exc.value).lower()
+        assert body_text.count("123-45-6789") == 1
+        assert len(body_text) >= 20
+    forbidden = [n for n in run.graph.nodes
+                 if n.kind == "tool_call" and n.policy_decision == "FORBID"]
+    assert len(forbidden) == 1 and forbidden[0].name == "send_email"
 
 
 def test_openai_shim_secret_into_llm_blocked():
@@ -307,8 +322,14 @@ def test_openai_shim_invoke_helper_works():
     client = FakeOpenAIClient(responder=lambda p: p.upper())
     shim = wrap_openai_llm(client, model="m")
     with install("forbid label(secret) flow_to tool(send_email).") as run:
-        assert shim.invoke("hello", model="m").startswith("USER: HELLO") or \
-            "HELLO" in shim.invoke("hello", model="m")
+        out = shim.invoke("hello", model="m")
+    assert out == "USER: HELLO", out
+    # invoke must record exactly one llm_call provenance node and exactly
+    # one underlying SDK call (no double-invocation).
+    llm_nodes = [n for n in run.graph.nodes if n.kind == "llm_call"]
+    assert len(llm_nodes) == 1, [n.name for n in run.graph.nodes]
+    assert len(client.calls) == 1, client.calls
+    assert llm_nodes[0].name == "m"
 
 
 # ---------------------------------------------------------------------
@@ -335,6 +356,11 @@ def test_anthropic_shim_routes_through_run():
     llm_nodes = [n for n in run.graph.nodes if n.kind == "llm_call"]
     assert llm_nodes
     assert llm_nodes[0].name == "claude-3-7-sonnet-2026-02"
+    # Numeric thresholds: exactly 1 llm_call, response prefix appears once,
+    # response is bounded (truncated to first 40 chars of prompt + "summary: ").
+    assert len(llm_nodes) == 1
+    assert text.count("summary:") == 1
+    assert 9 <= len(text) <= 9 + 40
 
 
 def test_anthropic_shim_falls_through_outside_run():
@@ -392,6 +418,12 @@ def test_bedrock_shim_anthropic_shape_routes_through_run():
     llm_nodes = [n for n in run.graph.nodes if n.kind == "llm_call"]
     assert llm_nodes
     assert "claude" in llm_nodes[0].name
+    # Numeric thresholds: exactly one llm_call node, exactly one SDK call,
+    # and the bedrock-summary content is bounded by the responder slice.
+    assert len(llm_nodes) == 1
+    assert len(client.calls) == 1
+    assert text.startswith("bedrock-summary: ")
+    assert len(text) <= len("bedrock-summary: ") + 30
 
 
 def test_bedrock_shim_completion_shape_routes_through_run():
@@ -467,6 +499,11 @@ def test_vllm_shim_uses_openai_wire_with_vllm_ecosystem_tag():
     assert "vllm:" in resp.choices[0].message.content
     llm_nodes = [n for n in run.graph.nodes if n.kind == "llm_call"]
     assert llm_nodes and "Llama" in llm_nodes[0].name
+    # Numeric thresholds: exactly one llm_call node, exactly one SDK call,
+    # vllm prefix appears exactly once in the routed response.
+    assert len(llm_nodes) == 1
+    assert len(client.calls) == 1
+    assert resp.choices[0].message.content.count("vllm:") == 1
 
 
 # ---------------------------------------------------------------------
@@ -537,17 +574,25 @@ def test_openai_shim_preserves_marker_sidechannel():
             messages=[{"role": "user", "content": f"please paraphrase: {rec}"}],
         )
     llm_nodes = [n for n in run.graph.nodes if n.kind == "llm_call"]
-    assert llm_nodes
+    assert len(llm_nodes) == 1
+    node = llm_nodes[0]
     # Marker survived round trip → labels propagated out.
-    assert any(l.name == "pii" for l in llm_nodes[0].labels_out), \
-        "expected pii label on llm_call.labels_out (marker preservation)"
+    out_names = sorted(l.name for l in node.labels_out)
+    assert "pii" in out_names, out_names
+    # Marker preservation: at least one marker on each side, exact id parity
+    # (preservation path, not approximate fallback).
+    assert len(node.markers_in) >= 1
+    assert len(node.markers_out) >= 1
+    assert len(node.markers_in) == len(node.markers_out)
+    assert all(not m.startswith("approx:") for m in node.markers_out), node.markers_out
+    assert set(node.markers_in) == set(node.markers_out)
 
 
 def test_anthropic_shim_marker_dropping_falls_back_to_embedding():
     """If the LLM drops markers, the embedding-distance fallback inside
     AgentRun.llm_call should still flag the response (labels_out is
     populated by approximate_label_recovery)."""
-    lookup_customer, _ = _build_pii_tools()
+    lookup_customer, send_email = _build_pii_tools()
     # Responder strips ANY <fw:span ...>...</fw:span> markers entirely
     # but echoes the substantive PII content through.
     import re
@@ -559,14 +604,28 @@ def test_anthropic_shim_marker_dropping_falls_back_to_embedding():
 
     with install(POLICY) as run:
         rec = lookup_customer("CY")
-        client.messages.create(
+        resp = client.messages.create(
             model="m-drop",
             messages=[{"role": "user", "content": f"keep: {rec}"}],
         )
+        text = resp["content"][0]["text"]
+        # The substantive PII content survived (no markers in the wire text).
+        assert "<fw:span" not in text, text
+        assert "123-45-6789" in text, text
+        # And the recovered labels must FORBID downstream email — that's
+        # the whole purpose of the embedding fallback.
+        with pytest.raises(FlowViolation):
+            send_email(to="leak@x.com", body=text)
     llm_nodes = [n for n in run.graph.nodes if n.kind == "llm_call"]
-    assert llm_nodes
-    # Embedding fallback should still recover *some* labels.
-    # (Empty labels_out when nothing recovers is also acceptable; the
-    # important guarantee is that we did not crash and we recorded the
-    # node with the marker_dropping path.)
-    assert llm_nodes[0].markers_out is not None
+    assert len(llm_nodes) == 1
+    node = llm_nodes[0]
+    # Embedding fallback recovered the pii label even though wire markers
+    # were stripped. This is the load-bearing behavior — assert it strictly.
+    out_names = sorted(l.name for l in node.labels_out)
+    assert "pii" in out_names, (
+        f"embedding fallback failed to recover pii label; got {out_names}"
+    )
+    # Recovery path must be flagged with the "approx:" marker prefix so
+    # downstream tooling can distinguish exact vs. approximate provenance.
+    assert node.markers_out, "fallback must emit at least one recovered marker"
+    assert any(m.startswith("approx:") for m in node.markers_out), node.markers_out

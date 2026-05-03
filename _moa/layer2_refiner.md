@@ -1,98 +1,108 @@
-# Layer 2 refiner
+# Layer 2 Refiner — chosen base + integrated ideas
 
-## Selected base structure
-**Proposer 2** (stratified / per-kind). It's the highest-leverage
-because it produces a `KindThresholdMap` the runtime can actually
-consume per call. Statistical and cost dimensions become *modifiers*
-on top of stratification.
+## Decision
 
-## Integration plan
+Adopt **Proposer 2's unified taxonomy as the structural backbone**
+because it makes filter/discovery operations expressive without
+introducing import-time filesystem complexity, and because preserving
+the `OWASP_LLM_TOP10` global as a view is straightforward.
 
-Take Proposer 2's `StratifiedReport` / `KindThresholdMap` as the
-spine. Fold in:
+Then integrate:
 
-- **From Proposer 1**: attach `ConfidenceInterval` to every
-  `CalibrationPoint` exposed in `to_dict()`. Implement
-  `wilson_interval` once, re-use it for precision and recall.
-  Bootstrap CI is for the *aggregate* threshold to keep cost low —
-  resampling each kind separately is too expensive at low row counts.
-- **From Proposer 3**: add `CostModel` and `min_cost_threshold`, but
-  also make `fit_kind_thresholds` accept a `CostModel` so per-kind
-  thresholds minimise cost rather than just hit a recall floor.
-  PR-AUC is added at the report level — useful for backend
-  comparison even when no operating point is fixed.
+* From **Proposer 1** — the concrete five-framework slate
+  (HIPAA / GDPR / PCI_DSS / EU_AI_ACT / NIST_AI_RMF) and the specific
+  per-preset filenames + intent. Proposer 1 had the only fully
+  concrete content proposal; we lift it wholesale.
+* From **Proposer 3** — the `framework.toml` *concept* of attaching
+  citation + severity metadata per preset. We do **not** adopt the
+  filesystem-scan-at-import architecture (heavier, harder to test,
+  forces a tomllib dependency on a hot path), but we *do* attach
+  `citation`, `severity`, and `tags` fields to `PresetInfo` exactly
+  as Proposer 3 modelled them in TOML.
+* From **Proposer 3** — the explicit subdirectory-per-framework
+  layout under `flowwarden/policies/`. Even with a Python-declared
+  registry, the on-disk layout signals "framework boundaries" to
+  reviewers.
 
-## Final API surface (delta on `flowwarden/calibration.py`)
+## Combined design
 
 ```python
 @dataclass(frozen=True)
-class ConfidenceInterval:
-    lower: float
-    point: float
-    upper: float
-    level: float
-
-def wilson_interval(successes: int, n: int, level: float = 0.95) -> ConfidenceInterval
-
-@dataclass(frozen=True)
-class CostModel:
-    fp_cost: float = 1.0
-    fn_cost: float = 1.0
-    def total(self, point: CalibrationPoint) -> float
-
-def min_cost_threshold(
-    corpus, cost, *, backend=None
-) -> tuple[float, CalibrationPoint]
-
-def pr_auc(report: CalibrationReport) -> float
+class RegulatoryFramework:
+    id: str               # "OWASP_LLM_TOP10", "HIPAA", ...
+    title: str
+    short: str
+    citation: str
+    presets_dir: str
 
 @dataclass(frozen=True)
-class StratifiedReport:
-    overall: CalibrationReport
-    by_kind: dict[str, CalibrationReport]
-    def best_per_kind(self) -> dict[str, CalibrationPoint]
-    def to_dict(self) -> dict        # includes per-kind CIs
+class PresetInfo:
+    id: str               # short id within framework, e.g. "LLM01"
+    title: str
+    summary: str
+    filename: str
+    framework: str        # FK to RegulatoryFramework.id
+    severity: str         # "critical" | "high" | "medium"
+    tags: tuple[str, ...]
+    citation: str = ""    # optional override, else inherit framework
+    @property
+    def qualified_id(self) -> str:
+        return f"{self.framework}:{self.id}"
+    @property
+    def path(self) -> Path: ...
 
-def stratified_sweep(corpus, *, backend=None) -> StratifiedReport
+FRAMEWORKS: dict[str, RegulatoryFramework]
+PRESETS:    dict[str, PresetInfo]                     # qualified id -> info
+OWASP_LLM_TOP10: dict[str, PresetInfo]                # legacy view
 
-@dataclass(frozen=True)
-class KindThresholdMap:
-    per_kind: dict[str, float]
-    fallback: float
-    def threshold_for(self, kind: str | None) -> float
-    def to_dict(self) -> dict
-
-def fit_kind_thresholds(
-    corpus,
-    *,
-    backend=None,
-    target_recall: float = 0.92,
-    cost: CostModel | None = None,    # if given, minimise cost not floor
-) -> KindThresholdMap
+def list_frameworks(): ...
+def list_presets(framework: str | None = None): ...
+def preset_info(name: str) -> PresetInfo:             # accepts qualified or legacy
+def preset_path(name: str) -> Path:
+def load_preset(name: str) -> Policy:
+def load_framework_bundle(framework: str) -> Policy:
+def load_combined_bundle(*entries: str) -> Policy:    # frameworks or qualified ids
+def filter_presets(*, framework=None, severity=None, tags=None) -> list[PresetInfo]:
 ```
 
-## Open risks (deferred to L3)
+Backward-compat resolution rules in `_normalise(name)`:
 
-1. **Wilson math**: spec the formula with z=1.96 for 0.95 to keep
-   tests deterministic. Source: scipy.stats reference.
-2. **Stratification with empty kinds**: a kind with all
-   `should_recover=False` has undefined recall — `best_for_recall`
-   returns None — `fit_kind_thresholds` falls back to global.
-3. **Bootstrap determinism**: use `random.Random(seed)` not
-   `np.random` to avoid a numpy dependency for calibration.
-4. **PR-AUC ordering**: report points sorted by *threshold ascending*
-   give recall *descending*; trapezoidal AUC must walk recall
-   monotonically — sort by recall before integrating.
+1. `"all" / "owasp" / "bundle"` -> the OWASP bundle (unchanged).
+2. `"LLM01"`, `"llm01"`, `"LLM01:2025"` -> `OWASP_LLM_TOP10:LLM01`.
+3. `"HIPAA"`, `"hipaa"` -> framework bundle.
+4. `"HIPAA:tech_safeguards"` -> qualified preset.
+5. Unknown -> KeyError listing valid options.
 
-## Tests planned
-- Wilson on n=100, p=0.9 ≈ (0.825, 0.945).
-- Stratified sweep returns one sub-report per kind in shipped corpus
-  (≥ 2 kinds).
-- KindThresholdMap.threshold_for(unknown) == fallback.
-- min_cost_threshold with fn_cost ≫ fp_cost picks lowest threshold.
-- pr_auc on perfect separator = 1.0; on inverted = 0 (or low).
-- `fit_kind_thresholds(cost=CostModel(1, 100))` selects looser
-  thresholds than the default recall-floor variant.
+## Concrete files to add
 
-Lineage: structure from Proposer 2; CIs from Proposer 1 §"Wilson"; cost &
-PR-AUC from Proposer 3 §"CostModel" / §"pr_auc".
+Same slate as Proposer 1, but each gets a real `.fw` body:
+
+* `policies/hipaa/HIPAA_technical_safeguards.fw`
+* `policies/hipaa/HIPAA_minimum_necessary.fw`
+* `policies/gdpr/GDPR_article6_lawful_basis.fw`
+* `policies/gdpr/GDPR_article17_erasure.fw`
+* `policies/pci_dss/PCI_DSS_3_2_1_requirement_3.fw`
+* `policies/pci_dss/PCI_DSS_3_2_1_requirement_4.fw`
+* `policies/eu_ai_act/EU_AI_ACT_high_risk.fw`
+* `policies/eu_ai_act/EU_AI_ACT_transparency.fw`
+* `policies/nist_ai_rmf/NIST_AI_RMF_govern_map.fw`
+* `policies/nist_ai_rmf/NIST_AI_RMF_measure_manage.fw`
+
+## Tests we'll add
+
+* unit tests over `_normalise` for every legacy and new spelling
+* `test_load_each_framework_bundle_parses` (parametrised across all
+  five new frameworks)
+* `filter_presets(tags=["pii"])` returns at least one preset from
+  each framework that handles PII
+* `load_combined_bundle("OWASP", "HIPAA")` parses successfully and
+  is the union of rules from both
+* end-to-end fixture test exercising one combined bundle against a
+  real ProvenanceGraph fixture (see Layer 3 for the e2e plan).
+
+## Drawbacks of this fusion
+
+The single `PRESETS` dict is keyed by qualified id, so any caller
+indexing `OWASP_LLM_TOP10["LLM01"]` directly continues to work via
+the legacy view, but `PRESETS["LLM01"]` (unqualified) does not — a
+deliberate change because qualified ids are the new contract.

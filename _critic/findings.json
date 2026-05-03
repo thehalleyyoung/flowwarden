@@ -2,73 +2,53 @@
   {
     "rule_number": 2,
     "rule_title": "Deliver ONE coherent thematic improvement per round",
-    "severity": "advisory",
-    "message": "The HEAD commit (b60684c 'kitchensink r0024 improve') bundles four arguably-independent expansions: (a) an LLM-shim adapter family for OpenAI/Anthropic/Bedrock/vLLM in flowwarden/adapters/llm.py (749 LOC), (b) a CI subsystem in flowwarden/ci/ (sarif.py, github_action.py, templates/) totalling ~700 LOC, (c) a calibration v3 expansion in flowwarden/calibration.py (+306 LOC) plus tests/test_calibration_v3.py (258 LOC), and (d) an examples gallery (5 scenarios + gallery.py + tests/test_examples_gallery.py). A unifying theme of 'close the m2/m4/m7 README obligations' can be argued, so this is advisory rather than warning, but if any of these subsystems regresses it will be hard to bisect.",
-    "evidence": [
-      "git diff --stat HEAD~1 HEAD shows: flowwarden/adapters/llm.py 749 +, flowwarden/ci/sarif.py 269 +, flowwarden/ci/github_action.py 266 +, flowwarden/calibration.py +306, examples/02..05 + gallery.py ~ 450 +, tests/test_adapters_llm.py 572 +, tests/test_ci.py 473 +, tests/test_calibration_v3.py 258 +, tests/test_examples_gallery.py 132 +",
-      "Total: 4478 insertions across 52 files"
-    ]
-  },
-  {
-    "rule_number": 3,
-    "rule_title": "Tests come with features",
-    "severity": "advisory",
-    "message": "Each of the new subsystems does ship a matching test file (test_adapters_llm.py 572 LOC for adapters/llm.py; test_ci.py 473 LOC for ci/; test_calibration_v3.py 258 LOC for calibration.py; test_examples_gallery.py 132 LOC for examples/). This rule is satisfied; flagged here only as a positive checklist item, not a violation.",
-    "evidence": [
-      "tests/test_adapters_llm.py | 572 ++++++++++++++++",
-      "tests/test_ci.py           | 473 +++++++++++++",
-      "tests/test_calibration_v3.py | 258 +++++++",
-      "tests/test_examples_gallery.py | 132 ++++"
-    ]
-  },
-  {
-    "rule_number": 3,
-    "rule_title": "Tests come with features (real-fixture / no MagicMock on happy path)",
     "severity": "warning",
-    "message": "flowwarden/adapters/llm.py advertises wrapping OpenAI / Anthropic / AWS Bedrock / vLLM clients (per its module docstring lines 1-37), but the module deliberately duck-types every SDK ('We do NOT import openai, anthropic, or boto3 at module load. The clients are duck-typed; a stub matching the contract works exactly like the real SDK'). The accompanying tests/test_adapters_llm.py (572 LOC) therefore exercises only stub clients, not the real SDK contracts. Per the kitchensink end-goal-realistic testing pattern, at least one test per shipped adapter should run against a recorded-trace fixture from the actual SDK (committed under tests/fixtures/llm_traces/<provider>/) so that a future SDK schema change is caught. Without this, the 'transparently wraps OpenAI/Anthropic/Bedrock' claim is a tautology — the stubs match because we wrote both sides.",
+    "message": "The HEAD commit (e25ef98 'kitchensink r0023 test_forge') contains no source-code or test changes. The non-binary diff touches only bookkeeping artifacts (.kitchensink/dossier.md, GROUNDING.md, _audit/findings.jsonl, _critic/findings.json, meta/run_obligations.md) plus stale __pycache__ blobs. A 'test_forge' round labeled as such must move at least one test file or production-code line; this round delivered no thematic improvement.",
     "evidence": [
-      "flowwarden/adapters/llm.py:24-32 — 'We do NOT import openai, anthropic, or boto3 at module load. The clients are duck-typed; a stub matching the contract works exactly like the real SDK for testing'",
-      "tests/test_adapters_llm.py is 572 LOC of stub-driven tests; no tests/fixtures/llm_traces/ directory exists in the diff"
+      "git diff HEAD~1 HEAD --name-only -> only .kitchensink/dossier.md, GROUNDING.md, _audit/findings.jsonl, _critic/findings.json, meta/run_obligations.md, plus 9 *.pyc files",
+      "commit subject: 'kitchensink r0023 test_forge' (e25ef98)"
     ]
   },
   {
     "rule_number": 3,
-    "rule_title": "Tests come with features — Whisper/agent-CLI boundary not relevant; but no real-LLM trace replay",
-    "severity": "advisory",
-    "message": "Constitution rule 6 (and the kitchensink runbook fc7a0f) requires that any LLM reasoning go through the agent CLI, with OPENAI_API_KEY restricted to images.generate/edit and audio.transcriptions. The new flowwarden/adapters/llm.py does not call any model itself — it is a wrapping layer that routes the host application's existing client through AgentRun.llm_call. So no rule-6 boundary is crossed. Flagged as advisory because the temptation to add a 'live smoke test' that calls the real OpenAI API in CI must be resisted; tests must instead use a recorded-trace replay (see warning above).",
+    "rule_title": "Tests come with features (and Rule 3b: TEST-FORGE rounds must strengthen tests)",
+    "severity": "warning",
+    "message": "This round is explicitly tagged 'test_forge' (per commit message) but no file under tests/ is modified. Rule 3b requires test-forge rounds to replace xfail/skip with real assertions, remove mocks from test_e2e_*.py, or add numeric-threshold assertions — none of which happened because no tests/*.py file was touched.",
     "evidence": [
-      "flowwarden/adapters/llm.py docstring describes only routing/wrapping, not direct model calls"
+      "git diff HEAD~1 HEAD --name-only | grep '^tests/' -> only 'tests/__pycache__/test_redaction.cpython-314-pytest-8.4.2.pyc' (a build artifact, not source)",
+      "Commit message: 'kitchensink r0023 test_forge'"
     ]
   },
   {
-    "rule_number": 5,
-    "rule_title": "kitchensink/dsl.py, runner.py, state.py are sacred",
+    "rule_number": 3,
+    "rule_title": "End-to-end fixture testing is mandatory",
     "severity": "advisory",
-    "message": "The diff does not touch the kitchensink core (`kitchensink/dsl.py`, `kitchensink/runner.py`, `kitchensink/state.py`); in fact the kitchensink/ directory is not present in this repository at all (the portfolio repo flowwarden has its own surface area under flowwarden/). Rule 5 is therefore vacuously satisfied. Noted to confirm the audit checked.",
+    "message": "Because no tests changed, this round adds no new e2e fixture test. The constitution requires at least one fixture-driven e2e test per round; the obligation is unmet for r0023 test_forge.",
     "evidence": [
-      "git diff --stat HEAD~1 HEAD shows zero entries under kitchensink/",
-      "ls of repo root shows no kitchensink/ directory; only flowwarden/, examples/, tests/, benchmarks/, _agentless/, _moa/, _r2e/, _critic/, _audit/, _textgrad/, meta/"
+      "No new files under tests/fixtures/ in the diff",
+      "git diff HEAD~1 HEAD --stat shows 0 test source files changed"
     ]
   },
   {
     "rule_number": 0,
-    "rule_title": "Repository hygiene (build artifacts and .DS_Store committed)",
-    "severity": "warning",
-    "message": "The HEAD commit re-commits 8 __pycache__/*.pyc artifacts and 2 .DS_Store binaries. The repository's own .gitignore (lines 1-9) already lists `__pycache__/` and `*.py[cod]`, so these files must have been added with `git add -f` or were tracked before the .gitignore was authored. Either run `git rm --cached -r flowwarden/__pycache__ flowwarden/.DS_Store .DS_Store` and re-commit, or add `.DS_Store` to .gitignore (it is not currently listed) so the next round stops carrying them. This is not a constitution rule per se, but it is the kind of bundled-noise that makes Rule 2 (one coherent improvement) audits harder.",
+    "rule_title": "Hygiene: do not commit build artifacts",
+    "severity": "advisory",
+    "message": "9 *.pyc files under flowwarden/__pycache__/ and tests/__pycache__/ are part of this commit's diff. __pycache__ should be gitignored; committing pyc rebuild noise pollutes diffs and obscures the (in this case, empty) substantive change-set that would let reviewers judge constitutional compliance.",
     "evidence": [
-      ".gitignore lines 1-9: '__pycache__/', '*.py[cod]' — but no '.DS_Store' entry",
-      "git diff --name-only HEAD~1 HEAD | grep -E '__pycache__|\\.DS_Store' | wc -l → 10",
-      "Affected paths: .DS_Store, flowwarden/.DS_Store, flowwarden/__pycache__/{__init__,calibration,cli,labels}.cpython-{311,314}.pyc"
+      "flowwarden/__pycache__/__init__.cpython-311.pyc",
+      "flowwarden/__pycache__/calibration.cpython-314.pyc",
+      "tests/__pycache__/test_redaction.cpython-314-pytest-8.4.2.pyc",
+      "(6 additional .pyc entries in git diff HEAD~1 HEAD --name-only)"
     ]
   },
   {
     "rule_number": 0,
-    "rule_title": "CONSTITUTION.md is required reading but absent from the repo",
+    "rule_title": "CONSTITUTION.md must exist and be readable",
     "severity": "advisory",
-    "message": "The critic brief instructs to 'Read CONSTITUTION.md (must exist)' before producing findings, but no CONSTITUTION.md file exists at the repo root or anywhere under the repository (only meta/run_obligations.md and .kitchensink/dossier.md are present). The findings above are therefore evaluated against the kitchensink-wide rules embedded in the brief itself (Rule 1 scope-expansion is virtuous, Rule 2 one coherent improvement, Rule 3 tests come with features, Rule 3a end-to-end fixture, Rule 3b tests get equal effort, Rule 5 kitchensink core sacred, Rule 6 OPENAI_API_KEY boundary). A future round should either commit a `CONSTITUTION.md` mirror of the kitchensink brief at the repo root or update the critic brief to drop the 'must exist' requirement.",
+    "message": "The brief instructed 'Read CONSTITUTION.md (must exist).' but no CONSTITUTION.md file is present in the repository root or any subdirectory under /Users/halleyyoung/projects/kitchensink/repos/flowwarden. Findings here are therefore graded against the inline KITCHENSINK PRINCIPLE (Rules 1-5) embedded in the brief rather than a checked-in constitution.",
     "evidence": [
-      "find . -maxdepth 3 -iname 'CONSTITUTION*' returned no matches",
-      "Repo root listing shows GROUNDING.md, README.md, pyproject.toml, but no CONSTITUTION.md"
+      "find . -maxdepth 3 -iname 'CONSTITUTION*' -> (no results)",
+      "ls CONSTITUTION.md -> 'No such file or directory'"
     ]
   }
 ]

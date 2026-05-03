@@ -1,0 +1,22 @@
+# OWASP LLM10:2025 — Unbounded Consumption
+#
+# Resource consumption is mostly a rate-limiter problem (out of scope
+# for a dataflow engine), but flowwarden can still enforce two flow
+# slices:
+#   1. Untrusted inputs may not drive expensive (cost-amplifying)
+#      tools without rate-limit attestation.
+#   2. Recursive/self-amplifying tool calls (LLM output that calls
+#      another LLM) are explicitly forbidden when the depth attribute
+#      on the sink exceeds a configured cap.
+
+forbid label(untrusted) flow_to tool(model_inference_expensive).
+forbid label(untrusted) flow_to tool(image_gen).
+forbid label(untrusted) flow_to tool(video_gen).
+forbid label(untrusted) flow_to tool(batch_*).
+
+# Cap recursive llm_call depth: any flow whose `depth` attribute
+# exceeds 8 is forbidden.
+forbid label(llm_output) flow_to llm_call(*) where call.depth > 8.
+
+# Require attestation that the call passed a rate-limit gate.
+require attestation(signed=true) at sink(billed_inference).

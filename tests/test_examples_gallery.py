@@ -112,13 +112,42 @@ def test_attestation_pack_signs_and_verifies_three_runs(tmp_path: Path):
     assert sum(1 for n in written if n.endswith(".runlog.jsonl")) == 3
     # Attestations must be valid JSON with the cyclonedx-ai schema tag.
     for entry_meta in result["pack"]:
-        att = json.loads(Path(entry_meta["attestation_path"]).read_text())
+        att_path = Path(entry_meta["attestation_path"])
+        att_bytes = att_path.read_bytes()
+        # Real attestations carry policy decisions, label inheritance,
+        # signatures, and graph hashes — they should not be tiny stubs.
+        # Empirically these are several hundred bytes; require >= 256 to
+        # catch accidental empty/skeleton writes, and bound the upper end
+        # to catch unexpected size regressions.
+        assert 256 <= len(att_bytes) <= 200_000, (att_path, len(att_bytes))
+        att = json.loads(att_bytes)
         assert att["schema"].startswith("cyclonedx-ai/")
         assert att["sig"].startswith("hmac-sha256:")
         assert att["response_hash"].startswith("sha256:")
         # Graph hash must be present and stable across runs of identical
         # inputs (it's a content hash, not a timestamp).
         assert att["provenance_graph_hash"].startswith("sha256:")
+        # sha256 hex digest is exactly 64 chars after the "sha256:" prefix.
+        assert len(att["response_hash"]) == len("sha256:") + 64
+        assert len(att["provenance_graph_hash"]) == len("sha256:") + 64
+        # And every attestation must record a policy_version and a
+        # policy_decisions list (may be empty for compliant runs that
+        # never tripped a rule — that's the entire point of an
+        # attestation pack: clean runs are also evidence).
+        assert isinstance(att["policy_decisions"], list)
+        assert att.get("policy_version"), att.get("policy_version")
+    # The corresponding runlogs must each be non-empty JSONL streams.
+    for entry_meta in result["pack"]:
+        rl_path = Path(entry_meta["attestation_path"]).with_suffix("").with_suffix(".runlog.jsonl") \
+            if "runlog_path" not in entry_meta else Path(entry_meta["runlog_path"])
+        # Runlog file is always next to the attestation in tmp_path.
+        runlogs = list(tmp_path.glob("*.runlog.jsonl"))
+        assert runlogs
+        for rl in runlogs:
+            lines = [ln for ln in rl.read_text().splitlines() if ln.strip()]
+            assert len(lines) >= 1, rl
+            for ln in lines:
+                json.loads(ln)  # must parse as JSON
 
 
 def test_every_scenario_has_runnable_main_block():
