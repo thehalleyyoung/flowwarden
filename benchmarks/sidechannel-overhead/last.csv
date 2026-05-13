@@ -1,0 +1,7 @@
+metric,value_ms
+baseline_p50_ms,4.2e-05
+p50_ms,0.060875
+p95_ms,0.091542
+p99_ms,0.140792
+max_ms,0.335209
+iters,500

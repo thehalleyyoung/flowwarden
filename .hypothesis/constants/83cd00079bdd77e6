@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/bench/corpora.py
+# hypothesis_version: 6.148.7
+
+[100, ',', '\\S+', 'adversary_model', 'all', 'benchmarks', 'big', 'corpus.jsonl', 'dev', 'dropped', 'expected', 'fw:span', 'id', 'kind', 'label', 'labels', 'model_class', 'output_token_indices', 'paraphrase', 'r', 'response', 'rewrite', 'semantic-propagation', 'should_recover', 'tagged_input', 'test', 'tool_output', 'train', 'unknown', 'utf-8']

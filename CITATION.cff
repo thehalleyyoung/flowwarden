@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: "If you use flowwarden in your research, please cite it as below."
+type: software
+title: flowwarden
+version: 0.0.1
+date-released: "2026-05-11"
+abstract: >-
+  flowwarden is a cross-tool dataflow taint analyzer for LLM-agent toolchains
+  with semantic taint propagation through LLM rewrites and proof-carrying
+  outputs. It tags every byte of every tool output with the labels of the
+  inputs that produced it, threads those labels through LLM rewrite steps
+  using a marker sidechannel (with an embedding-distance fallback), and
+  evaluates a declarative policy DSL that forbids or permits specific labelled
+  flows from sources to sinks.
+license: Apache-2.0
+repository-code: "https://github.com/halleyyoung/flowwarden"
+url: "https://github.com/halleyyoung/flowwarden"
+keywords:
+  - LLM
+  - agent
+  - dataflow
+  - taint-analysis
+  - information-flow-control
+  - provenance
+  - policy
+  - security
+authors:
+  - name: "flowwarden contributors"
+    website: "https://github.com/halleyyoung/flowwarden"
+identifiers:
+  - type: url
+    value: "https://github.com/halleyyoung/flowwarden"
+    description: "Source repository"

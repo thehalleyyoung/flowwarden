@@ -1,0 +1,14 @@
+/Users/halleyyoung/projects/kitchensink/repos/flowwarden/target/debug/deps/pyo3_build_config-baa24b869fd9e97f.d: /Users/halleyyoung/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pyo3-build-config-0.22.6/src/lib.rs /Users/halleyyoung/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pyo3-build-config-0.22.6/src/errors.rs /Users/halleyyoung/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pyo3-build-config-0.22.6/src/impl_.rs /Users/halleyyoung/projects/kitchensink/repos/flowwarden/target/debug/build/pyo3-build-config-baf40f5b44fcfa8b/out/pyo3-build-config-file.txt /Users/halleyyoung/projects/kitchensink/repos/flowwarden/target/debug/build/pyo3-build-config-baf40f5b44fcfa8b/out/pyo3-build-config.txt
+
+/Users/halleyyoung/projects/kitchensink/repos/flowwarden/target/debug/deps/libpyo3_build_config-baa24b869fd9e97f.rlib: /Users/halleyyoung/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pyo3-build-config-0.22.6/src/lib.rs /Users/halleyyoung/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pyo3-build-config-0.22.6/src/errors.rs /Users/halleyyoung/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pyo3-build-config-0.22.6/src/impl_.rs /Users/halleyyoung/projects/kitchensink/repos/flowwarden/target/debug/build/pyo3-build-config-baf40f5b44fcfa8b/out/pyo3-build-config-file.txt /Users/halleyyoung/projects/kitchensink/repos/flowwarden/target/debug/build/pyo3-build-config-baf40f5b44fcfa8b/out/pyo3-build-config.txt
+
+/Users/halleyyoung/projects/kitchensink/repos/flowwarden/target/debug/deps/libpyo3_build_config-baa24b869fd9e97f.rmeta: /Users/halleyyoung/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pyo3-build-config-0.22.6/src/lib.rs /Users/halleyyoung/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pyo3-build-config-0.22.6/src/errors.rs /Users/halleyyoung/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pyo3-build-config-0.22.6/src/impl_.rs /Users/halleyyoung/projects/kitchensink/repos/flowwarden/target/debug/build/pyo3-build-config-baf40f5b44fcfa8b/out/pyo3-build-config-file.txt /Users/halleyyoung/projects/kitchensink/repos/flowwarden/target/debug/build/pyo3-build-config-baf40f5b44fcfa8b/out/pyo3-build-config.txt
+
+/Users/halleyyoung/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pyo3-build-config-0.22.6/src/lib.rs:
+/Users/halleyyoung/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pyo3-build-config-0.22.6/src/errors.rs:
+/Users/halleyyoung/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pyo3-build-config-0.22.6/src/impl_.rs:
+/Users/halleyyoung/projects/kitchensink/repos/flowwarden/target/debug/build/pyo3-build-config-baf40f5b44fcfa8b/out/pyo3-build-config-file.txt:
+/Users/halleyyoung/projects/kitchensink/repos/flowwarden/target/debug/build/pyo3-build-config-baf40f5b44fcfa8b/out/pyo3-build-config.txt:
+
+# env-dep:CARGO_PKG_VERSION=0.22.6
+# env-dep:OUT_DIR=/Users/halleyyoung/projects/kitchensink/repos/flowwarden/target/debug/build/pyo3-build-config-baf40f5b44fcfa8b/out

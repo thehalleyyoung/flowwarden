@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/comet_sigma/l1_runtime_store.py
+# hypothesis_version: 6.148.7
+
+['1', 'L1', 'L1EmissionStore', 'L1_PERSIST_FLAG', 'artifact', 'doc', 'events_observed', 'kind', 'layer', 'module', 'name', 'note', 'on', 'payload', 'payload_sha256', 'provenance', 'receipt_schema', 'run_id', 'schema', 'snapshot_index', 'src', 'src_sha256', 'to_dict', 'to_json', 'true', 'utf-8', 'yes']

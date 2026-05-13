@@ -1,0 +1,18 @@
+usage: flowwarden verify [-h] [--batch BATCH] [--secret-env SECRET_ENV]
+                         [--policy POLICY] [--algo {hmac,ed25519}]
+                         [--chain-length N]
+                         [attestation]
+
+positional arguments:
+  attestation
+
+options:
+  -h, --help            show this help message and exit
+  --batch BATCH
+  --secret-env SECRET_ENV
+  --policy POLICY
+  --algo {hmac,ed25519}
+                        force algorithm; auto-detected from the file when
+                        omitted
+  --chain-length N      require the attestation chain to have at least N
+                        signers; exit 3 if shorter

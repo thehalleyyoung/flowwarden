@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "flowwarden-verify"
+version = "0.0.1"
+description = "Minimal verify-only SDK for flowwarden attestations (zero non-stdlib dependencies)."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+keywords = ["attestation", "verify", "flowwarden", "provenance", "security"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
+# Zero non-stdlib runtime dependencies.
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/flowwarden/flowwarden"
+Documentation = "https://github.com/flowwarden/flowwarden#readme"
+
+[tool.hatch.build.targets.wheel]
+# Only include the minimal verify SDK module.
+packages = ["flowwarden/sdk/python"]

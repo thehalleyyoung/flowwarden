@@ -1,0 +1,50 @@
+# flowwarden starter ruleset (m4 deliverable)
+#
+# A 20-rule starter policy covering the most common LLM-agent dataflow
+# risk classes called out in the OWASP LLM Top 10 (2025) and in the
+# README §"Starter ruleset" sketch. Drop this file in next to your
+# agent and `flowwarden static --policy starter.fw <repo>` to get
+# baseline coverage; tighten/loosen per tenant.
+#
+# Categories:
+#   1-5   PII / PHI / payment-card / secrets / credentials -> external sinks
+#   6-9   cross-tenant isolation
+#   10-12 audit-log integrity (require attestation/coverage at audit sinks)
+#   13-15 prompt-injection containment (untrusted inputs cannot drive
+#         privileged sinks)
+#   16-18 LLM rewrite hygiene (no secrets through llm_call(*))
+#   19-20 config (default embedding threshold + propagation policy)
+
+# --- 1-5: data-class -> external sinks ------------------------------------
+forbid label(pii)         flow_to tool(send_email).
+forbid label(phi)         flow_to tool(send_email).
+forbid label(pci)         flow_to tool(send_email).
+forbid label(secret)      flow_to tool(send_*).
+forbid label(credential)  flow_to tool(http_post).
+
+# --- 6-9: cross-tenant isolation ------------------------------------------
+forbid label(tenant=acme)    flow_to tool(*) where tool.tenant != "acme".
+forbid label(tenant=globex)  flow_to tool(*) where tool.tenant != "globex".
+forbid label(tenant=initech) flow_to tool(*) where tool.tenant != "initech".
+forbid label(internal)       flow_to tool(public_*).
+
+# --- 10-12: audit-log integrity -------------------------------------------
+require provenance_coverage(0.80) at sink(audit_export).
+require attestation(signed=true) at sink(audit_export).
+require attestation(signed=true) at sink(compliance_submit).
+
+# --- 13-15: prompt-injection containment ----------------------------------
+forbid label(untrusted) flow_to tool(shell_exec).
+forbid label(untrusted) flow_to tool(filesystem_write).
+forbid label(untrusted) flow_to tool(db_admin).
+
+# --- 16-20: LLM rewrite hygiene -------------------------------------------
+forbid label(secret)      flow_to llm_call(*).
+forbid label(api_key)     flow_to llm_call(*).
+forbid label(private_key) flow_to llm_call(*).
+forbid label(session_token) flow_to llm_call(*).
+forbid label(jwt)         flow_to llm_call(*).
+
+# --- configuration --------------------------------------------------------
+config embedding_theta = 0.78.
+config propagation_mode = "marker_then_embedding".

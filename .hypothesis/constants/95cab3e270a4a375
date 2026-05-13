@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/caching.py
+# hypothesis_version: 6.148.7
+
+[1024, 4096, 'CacheHandle', 'CacheStats', 'CachedEmbedder', 'EmbeddingCache', 'QueryCache', '_QueryCacheEntry', 'attach_query_cache', 'cache_summary', 'chunk_id', 'default', 'doc_id', 'embedder', 'embedding', 'end_token', 'entries', 'evictions', 'extra', 'get_attached_cache', 'hit_rate', 'hits', 'k', 'key', 'lookups', 'make_cached_pipeline', 'metadata', 'misses', 'mode', 'namespace', 'q', 'query', 'query_bm25', 'query_hybrid', 'query_mmr', 'r', 'rank', 'score', 'size', 'start_token', 'text', 'utf-8', 'vec', 'w', 'writes']

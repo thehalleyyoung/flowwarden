@@ -1,0 +1,158 @@
+name: attest-scorecards
+
+# Step 96 of 100_STEPS.md: in-toto attestations on every signed scorecard.
+#
+# Whenever a marker-preservation scorecard is added or updated on `main`,
+# this workflow:
+#
+#   1. Generates an in-toto Statement predicate (JSON) for every new or
+#      changed *.scorecard.json file via
+#      scripts/release/attest_scorecard.py.
+#   2. Signs each predicate + scorecard subject with `cosign attest-blob`
+#      using the workflow's OIDC token (keyless Sigstore), producing a
+#      .bundle file per scorecard.
+#   3. Uploads all bundles as a workflow artifact so they can be attached
+#      to a release.
+#
+# Verification (end users):
+#
+#   cosign verify-attestation \
+#     --type https://flowwarden.dev/provenance/scorecard/v1 \
+#     --certificate-identity-regexp \
+#       'https://github.com/flowwarden/flowwarden/.github/workflows/attest-scorecards.yml@.*' \
+#     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+#     <scorecard-file>
+#
+# The bundle format is a Sigstore DSSE bundle (JSON). Each bundle file
+# sits next to its scorecard in the artifact archive and carries the
+# in-toto Statement as the envelope payload, signed with the ephemeral
+# OIDC key the runner obtained from GitHub's token endpoint.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'benchmarks/llm-marker-preservation/scorecards/**.scorecard.json'
+  workflow_dispatch:
+    inputs:
+      scorecard_glob:
+        description: >
+          Shell glob (relative to repo root) of scorecards to re-attest.
+          Default: all scorecards.
+        required: false
+        default: 'benchmarks/llm-marker-preservation/scorecards/*.scorecard.json'
+
+permissions:
+  contents: read
+
+jobs:
+  attest:
+    name: attest · scorecard in-toto bundles
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # required for cosign keyless OIDC signing
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Install flowwarden (needed by attest_scorecard.py imports)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]" --quiet
+
+      - name: Determine scorecards to attest
+        id: find
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            glob="${{ inputs.scorecard_glob }}"
+          else
+            # Collect only the scorecards touched in this push.
+            # Fall back to all scorecards if the push has no scorecard changes
+            # (shouldn't happen given the path filter, but be safe).
+            changed=$(git diff --name-only HEAD~1 HEAD -- \
+              'benchmarks/llm-marker-preservation/scorecards/*.scorecard.json' \
+              2>/dev/null || true)
+            if [ -z "${changed}" ]; then
+              glob="benchmarks/llm-marker-preservation/scorecards/*.scorecard.json"
+            else
+              # Write paths to a temp file to avoid argument-length limits
+              printf '%s\n' ${changed} >_scorecard_paths.txt
+              echo "paths_file=_scorecard_paths.txt" >>"${GITHUB_OUTPUT}"
+              echo "glob=" >>"${GITHUB_OUTPUT}"
+              exit 0
+            fi
+          fi
+          echo "glob=${glob}" >>"${GITHUB_OUTPUT}"
+          echo "paths_file=" >>"${GITHUB_OUTPUT}"
+
+      - name: Generate in-toto Statement predicates
+        id: gen
+        run: |
+          set -euo pipefail
+          mkdir -p _attestations
+
+          attest_one() {
+            local sc="$1"
+            local base
+            base="$(basename "${sc}" .json)"
+            local pred="_attestations/${base}.intoto.json"
+            python3 scripts/release/attest_scorecard.py \
+              --scorecard "${sc}" \
+              --out "${pred}"
+            echo "${sc}:${pred}"
+          }
+
+          if [ -n "${{ steps.find.outputs.paths_file }}" ]; then
+            while IFS= read -r sc; do
+              [ -f "${sc}" ] && attest_one "${sc}"
+            done <"${{ steps.find.outputs.paths_file }}"
+          else
+            for sc in ${{ steps.find.outputs.glob }}; do
+              [ -f "${sc}" ] && attest_one "${sc}"
+            done
+          fi
+
+          ls -la _attestations/
+
+      - name: Sign predicates with cosign attest-blob (keyless OIDC)
+        run: |
+          set -euo pipefail
+          for pred in _attestations/*.intoto.json; do
+            # Extract the matching scorecard path from the predicate subject name
+            subject_name=$(python3 -c "
+          import json, sys
+          stmt = json.load(open('${pred}'))
+          print(stmt['subject'][0]['name'])
+          ")
+            scorecard_path="benchmarks/llm-marker-preservation/scorecards/${subject_name}"
+            bundle_out="${pred%.intoto.json}.bundle"
+
+            echo "── attesting ${subject_name} ──"
+            cosign attest-blob \
+              --predicate "${pred}" \
+              --type "https://flowwarden.dev/provenance/scorecard/v1" \
+              --bundle "${bundle_out}" \
+              --yes \
+              "${scorecard_path}"
+            echo "bundle → ${bundle_out}"
+          done
+
+          ls -la _attestations/
+
+      - name: Upload attestation bundles as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: scorecard-attestations-${{ github.sha }}
+          path: _attestations/
+          retention-days: 90

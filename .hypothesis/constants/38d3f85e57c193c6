@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/repair.py
+# hypothesis_version: 6.148.7
+
+[-1.0, 0.7, 0.95, 1.5, 4096, '\n# ', '\n## ', '# ', '# Repair plan', '# Repair result', '## Outcome', '## Pipeline metrics', ', ', 'RepairAction', 'RepairPlan', 'RepairResult', 'Repairer', 'actions', 'after_codes', 'auto_repair', 'before_codes', 'chunk_id_a', 'chunk_id_b', 'chunk_size', 'chunk_too_large', 'chunk_too_small', 'contradictions', 'dedupe', 'hybrid', 'hybrid_helps', 'introduced', 'low_boundary_quality', 'many_orphan_chunks', 'markdown_heading', 'metrics_after', 'metrics_before', 'near_duplicates', 'overlap', 'pairs', 'plan', 'plan_repairs', 'prefer_hybrid', 'prefer_rerank', 'prune_orphans', 'rechunk', 'recommended', 'recursive', 'remaining', 'rerank_helps', 'reranked', 'resolved', 'retriever', 'strategy', 'switch_strategy', 'text', 'threshold', 'vocab_mismatch', '—']

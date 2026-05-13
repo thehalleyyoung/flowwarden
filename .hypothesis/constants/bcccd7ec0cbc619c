@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/_testing/mutation_policy.py
+# hypothesis_version: 6.148.7
+
+[0.5, 0.8, 0.9, 0.99, ', ', '<crashed>', '<imports>', '<module-import>', '__never_listed__', 'attestation_signed', 'coverage', 'eval_condition_fires', 'exec', 'flowwarden', 'other_sink', 'pii', 'provenance_coverage', 'public', 'req_coverage_above', 'req_coverage_below', 'req_signed_match', 'req_signed_mismatch', 'send_email', 'summarise', 'summariser', 'tool', 'utf-8']

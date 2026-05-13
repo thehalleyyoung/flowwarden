@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/crewai.py
+# hypothesis_version: 6.148.7
+
+[0.0, '\n\n---\n\n', '\n***\n', '\n---\n', '_run', 'agent', 'answer', 'crewai', 'final_output', 'kickoff', 'output', 'query', 'raw', 'result', 'run', 'tasks_output']

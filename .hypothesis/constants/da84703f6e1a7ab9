@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/errors.py
+# hypothesis_version: 6.148.7
+
+['.', 'FW-000', 'FW-A01', 'FW-C01', 'FW-L00', 'FW-L01', 'FW-M01', 'FW-P00', 'FW-P01', 'FW-P02', 'FW-S01', 'FW-W00', 'FW-W01', 'FW-W02', 'FW-W03', 'FlowwardenError', 'FlowwardenWarning', 'INVALID_LABEL_NAME', 'InvalidLabelName', 'LabelError', 'PolicyDeniedError', 'PolicyError', 'PolicyParseError', 'bad_mac', 'error_code', 'message', 'remediation', 'type']

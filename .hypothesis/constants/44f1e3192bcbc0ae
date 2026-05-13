@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/autogen.py
+# hypothesis_version: 6.148.7
+
+['a_generate_reply', 'answer', 'arguments', 'autogen', 'content', 'context', 'docs', 'documents', 'function', 'generate_reply', 'message', 'role', 'sources', 'system', 'text', 'tool_calls', 'user']

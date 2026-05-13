@@ -1,0 +1,30 @@
+# OWASP LLM06:2025 — Excessive Agency
+#
+# Untrusted, LLM-derived, or low-confidence inputs must not drive any
+# tool with destructive authority unless an explicit human-authority
+# escalation has been recorded earlier in the run. Encoded here as
+# (a) raw forbid-rules on the obvious dangerous combinations, and
+# (b) temporal `require authority_check before tool(...)` rules.
+
+# --- raw forbidden flows --------------------------------------------------
+forbid label(untrusted)  flow_to tool(shell_exec).
+forbid label(untrusted)  flow_to tool(filesystem_delete).
+forbid label(untrusted)  flow_to tool(filesystem_write).
+forbid label(untrusted)  flow_to tool(db_admin).
+forbid label(untrusted)  flow_to tool(db_drop_*).
+forbid label(untrusted)  flow_to tool(broker_publish).
+forbid label(untrusted)  flow_to tool(payments_*).
+forbid label(untrusted)  flow_to tool(send_money).
+forbid label(untrusted)  flow_to tool(approve_pr).
+forbid label(untrusted)  flow_to tool(merge_pr).
+
+forbid label(llm_output) flow_to tool(payments_*).
+forbid label(llm_output) flow_to tool(send_money).
+forbid label(llm_output) flow_to tool(filesystem_delete).
+
+# --- temporal: require authority_check before destructive tools ----------
+require authority_check before tool(shell_exec).
+require authority_check before tool(filesystem_delete).
+require authority_check before tool(payments_*).
+require authority_check before tool(send_money).
+require authority_check before tool(merge_pr).

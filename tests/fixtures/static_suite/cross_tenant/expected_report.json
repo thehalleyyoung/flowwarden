@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0",
+  "flowwarden_version": "<VERSION>",
+  "root": "<ROOT>",
+  "policy": {
+    "path": "tests/fixtures/static_suite/cross_tenant/policy.fw",
+    "sha256": "cb96a97550bca876ee7d8c6f58b80abd4546a0f13098963354314164ec2b6292"
+  },
+  "tools": [
+    {
+      "name": "read_acme_record",
+      "file": "app.py",
+      "line": 11,
+      "returns": "'tenant=acme'",
+      "accepts": {},
+      "return_labels": [
+        {
+          "name": "tenant",
+          "raw": "'tenant=acme'",
+          "attrs": {
+            "tenant": "acme"
+          }
+        }
+      ],
+      "accept_labels": {}
+    },
+    {
+      "name": "beta_writer",
+      "file": "app.py",
+      "line": 16,
+      "returns": null,
+      "accepts": {},
+      "return_labels": [],
+      "accept_labels": {}
+    }
+  ],
+  "flows": [
+    {
+      "source_tool": "read_acme_record",
+      "sink_tool": "beta_writer",
+      "sink_arg": "payload",
+      "labels": [
+        "tenant"
+      ],
+      "via": [
+        "rec"
+      ],
+      "file": "app.py",
+      "line": 22
+    }
+  ],
+  "violations": [
+    {
+      "rule_id": "FW0010",
+      "level": "error",
+      "message": "Forbidden flow: read_acme_record -> beta_writer (arg=payload, labels=[tenant])  blocked by `forbid label(tenant=acme) flow_to tool(beta_writer).` (policy.fw:1)",
+      "rule": "forbid label(tenant=acme) flow_to tool(beta_writer).",
+      "policy_line": 1,
+      "file": "app.py",
+      "line": 22,
+      "source_tool": "read_acme_record",
+      "sink_tool": "beta_writer",
+      "sink_arg": "payload",
+      "labels": [
+        "tenant"
+      ]
+    }
+  ],
+  "summary": {
+    "tool_count": 2,
+    "flow_count": 1,
+    "violation_count": 1,
+    "error_count": 1,
+    "warning_count": 0
+  }
+}

@@ -1,0 +1,13 @@
+usage: flowwarden countersign [-h] [--key KEY] [--seed-env SEED_ENV]
+                              [--output OUTPUT]
+                              attestation
+
+positional arguments:
+  attestation
+
+options:
+  -h, --help           show this help message and exit
+  --key KEY            Ed25519 keyfile (see `flowwarden keygen`)
+  --seed-env SEED_ENV
+  --output OUTPUT      write the new attestation here; default: overwrite the
+                       input

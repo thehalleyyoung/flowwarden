@@ -1,0 +1,23 @@
+# GDPR Chapter V — Transfers of Personal Data to Third Countries
+#
+# Personal data must not be transferred to a third country or
+# international organisation unless an adequacy decision, appropriate
+# safeguards, or another Chapter V derogation is in place.
+# Labels carrying `third_country_transfer` mark flows destined for
+# non-EEA recipients; `no_adequacy_decision` further flags destinations
+# lacking an EU adequacy decision.
+
+forbid label(third_country_transfer) flow_to tool(http_post).
+forbid label(third_country_transfer) flow_to tool(webhook_*).
+forbid label(third_country_transfer) flow_to tool(send_email).
+forbid label(third_country_transfer) flow_to sink(external).
+
+# Transfers to explicitly non-adequate destinations are always forbidden.
+forbid label(no_adequacy_decision) flow_to sink(external).
+forbid label(no_adequacy_decision) flow_to tool(http_*).
+forbid label(no_adequacy_decision) flow_to tool(third_party_share).
+
+# Standard Contractual Clauses (SCC) must be recorded before a
+# third-country transfer to any tool or sink.
+require scc_recorded before tool(cross_border_send).
+require adequacy_check before sink(third_country_storage).

@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/ledger.py
+# hypothesis_version: 6.148.7
+
+[',', ', ', '0', ':', ':memory:', 'AuditLedger', 'L', 'LedgerTamperError', 'MerkleAnchor', 'MerkleProof', 'R', 'Receipt', 'ReceiptKind', 'anchor_count', 'anchor_hash', 'anchor_id', 'anchors', 'body', 'body_hash', 'body_json', 'canonical_json', 'chain_intact', 'first_index', 'fix', 'idx', 'incident', 'index', 'kind', 'kinds', 'last_index', 'latest_anchor_root', 'leaf_hash', 'leaf_index', 'leaf_index_in_window', 'merkle_root', 'n', 'note', 'path', 'payout', 'policy', 'prev_anchor_hash', 'prev_hash', 'probe', 'ragdoctor.ledger.v1', 'receipt_count', 'receipt_hash', 'receipts', 'root', 'schema', 'score', 'timestamp', 'utf-8', 'verify_anchor_chain', 'verify_inclusion']

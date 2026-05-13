@@ -1,0 +1,62 @@
+From HEAD Mon Sep 17 00:00:00 2001
+From: Hypothesis 6.148.7 <no-reply@hypothesis.works>
+Date: Tue, 12 May 2026 21:11:57
+Subject: [PATCH] Hypothesis: add explicit examples
+
+---
+--- ./tests/test_labels_hypothesis.py
++++ ./tests/test_labels_hypothesis.py
+@@ -278,6 +278,11 @@
+ 
+ @_SETTINGS
+ @given(labels())
++@example(
++    a=Label(
++        name="a", level="confidential", role=None, attrs=()
++    ),  # or any other generated value
++).via("discovered failure")
+ def test_label_self_match(a: Label) -> None:
+     assert a.matches(a)
+     assert a.matches(Label(name="*"))
+@@ -285,6 +290,15 @@
+ 
+ @_SETTINGS
+ @given(labels(), labels())
++@example(
++    # The test always failed when commented parts were varied together.
++    a=Label(
++        name="a", level="confidential", role=None, attrs=()
++    ),  # or any other generated value
++    b=Label(
++        name="a", level="confidential", role=None, attrs=()
++    ),  # or any other generated value
++).via("discovered failure")
+ def test_matches_any_iff_some_match(a: Label, b: Label) -> None:
+     s = LabelSet({a, b})
+     assert s.matches_any(a)
+@@ -443,6 +457,10 @@
+ 
+ @_SETTINGS
+ @given(labels(), labels())
++@example(
++    label_a=Label(name="a", level="confidential", role=None, attrs=()),
++    label_b=Label(name="a", level="confidential", role=None, attrs=()),
++).via("discovered failure")
+ def test_lattice_meet_of_two_labels_gives_min_level(
+     label_a: Label, label_b: Label
+ ) -> None:
+--- ./tests/test_sidechannel_fuzz.py
++++ ./tests/test_sidechannel_fuzz.py
+@@ -331,6 +331,12 @@
+     ),
+     noise=_payload_strategy(),
+ )
++@example(
++    # The test sometimes passed when commented parts were varied together.
++    body="0",  # or any other generated value
++    label_name="0",
++    noise="",  # or any other generated value
++).via("discovered failure")
+ def test_round_trip_survives_adversarial_noise(
+     body: str, label_name: str, noise: str
+ ) -> None:

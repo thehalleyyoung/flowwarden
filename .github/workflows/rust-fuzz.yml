@@ -1,0 +1,89 @@
+name: rust-fuzz
+
+# Nightly cargo-fuzz smoke runs for the fw_markers and fw_policy harnesses
+# (see flowwarden-core/fuzz/ and 100_STEPS.md §38).
+#
+# This job is intentionally separate from `rust-core.yml` because cargo-fuzz
+# requires nightly Rust and a non-trivial build budget (libFuzzer is built
+# from source). PR CI keeps the stable-Rust unit-test gate fast; this
+# workflow runs on a schedule and on demand.
+
+on:
+  schedule:
+    - cron: '17 5 * * *'   # 05:17 UTC daily
+  workflow_dispatch:
+    inputs:
+      seconds_per_target:
+        description: 'libFuzzer -max_total_time per target (seconds)'
+        required: false
+        default: '120'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'flowwarden-core/fuzz/**'
+      - 'flowwarden-core/crates/fw_markers/**'
+      - 'flowwarden-core/crates/fw_policy/**'
+      - 'flowwarden-core/crates/fw_labels/**'
+      - 'scripts/run-rust-fuzz.sh'
+      - 'scripts/sync-fuzz-corpus.sh'
+      - '.github/workflows/rust-fuzz.yml'
+
+jobs:
+  cargo-fuzz:
+    name: cargo fuzz · ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - fw_markers_parse
+          - fw_markers_strip
+          - fw_policy_parse
+          - fw_policy_eval
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust nightly
+        uses: dtolnay/rust-toolchain@nightly
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: ${{ runner.os }}-cargo-fuzz-${{ hashFiles('flowwarden-core/fuzz/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-fuzz-
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+
+      - name: Sync Python fuzz corpus
+        run: ./scripts/sync-fuzz-corpus.sh
+
+      - name: Compute time budget
+        id: budget
+        run: |
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            echo "seconds=30" >> "$GITHUB_OUTPUT"
+          elif [[ -n "${{ github.event.inputs.seconds_per_target }}" ]]; then
+            echo "seconds=${{ github.event.inputs.seconds_per_target }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "seconds=300" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: cargo +nightly fuzz run ${{ matrix.target }}
+        working-directory: flowwarden-core
+        run: |
+          cargo +nightly fuzz run "${{ matrix.target }}" \
+            -- -max_total_time=${{ steps.budget.outputs.seconds }} \
+               -print_final_stats=1
+
+      - name: Upload artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: flowwarden-core/fuzz/artifacts/${{ matrix.target }}/
+          if-no-files-found: ignore

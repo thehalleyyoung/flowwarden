@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/mcp.py
+# hypothesis_version: 6.148.7
+
+[0.0, 'answer', 'call_tool', 'call_tool_async', 'content', 'documents', 'embedded_resource', 'isError', 'k', 'mcp', 'query', 'resource', 'results', 'search', 'sources', 'text', 'type', 'uri']

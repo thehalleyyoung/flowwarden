@@ -1,0 +1,192 @@
+name: nightly-extended
+
+# Step 51 (100_STEPS.md): nightly extended suite.
+#
+# PR CI (ci.yml) is intentionally fast: it runs the deterministic test
+# corpus, builds wheels, and gates on coverage. The expensive stuff —
+# fuzz seeds replayed under atheris, soak loops measured in millions
+# of guard() calls, the 100k-node provenance regression, benchmark
+# smoke runs, and the optional sentence-transformers embedding backend
+# — is gated behind environment variables / pytest markers / extras and
+# only exercised here. Each job is independent so a single platform or
+# optional-extra failure does not block the rest of the suite.
+#
+# This workflow is non-blocking for PRs by design (no `pull_request`
+# trigger). Persistent failures should land as issues, get triaged,
+# and feed into the §45 quarantine policy if they prove flaky.
+
+on:
+  schedule:
+    # 03:17 UTC nightly — staggered against nightly-quarantine (04:37)
+    # so they don't fight for self-hosted runner slots if any are added
+    # later.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      soak_iterations:
+        description: "FW_SOAK_ITERATIONS for runtime.guard soak loop"
+        required: false
+        default: "1000000"
+      atheris_runs:
+        description: "Iterations for the atheris coverage-guided fuzzer"
+        required: false
+        default: "200000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-extended
+  cancel-in-progress: false
+
+jobs:
+  # ---------------------------------------------------------------- soak
+  # Million-call runtime.guard soak (§43) plus the 100k-node provenance
+  # regression (§49). Both are gated behind opt-in env vars in PR CI;
+  # here we flip the switches and let them run to completion under a
+  # generous timeout.
+  soak:
+    name: soak · runtime.guard + 100k provenance
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Runtime soak (pytest -m soak)
+        env:
+          FW_SOAK_ITERATIONS: ${{ inputs.soak_iterations || '1000000' }}
+          FW_SOAK_EXTENDED: "1"
+        run: pytest -q --tb=short -m soak
+      - name: 100k-node provenance regression
+        env:
+          FLOWWARDEN_RUN_LARGE_GRAPH: "1"
+        run: pytest -q --tb=short tests/test_provenance_large_graphs.py
+
+  # ------------------------------------------------------------- fuzz
+  # Replay the persistent fuzz corpus under both Hypothesis (default)
+  # and atheris coverage-guided mutation. atheris requires clang +
+  # an instrumented Python on Linux, which is exactly what GitHub
+  # ubuntu-latest provides; on Windows / macOS / Python 3.13 the
+  # extra is constrained out (see pyproject.toml [fuzz] markers) and
+  # the harness short-circuits with a clean message.
+  fuzz:
+    name: fuzz · atheris + hypothesis seed replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install with [fuzz] extra
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,fuzz]"
+      - name: Hypothesis seed replay
+        # Replay the full fuzz seed corpus (no example caching) so any
+        # regression in marker parsers shows up here.
+        env:
+          HYPOTHESIS_PROFILE: ci
+        run: pytest -q --tb=short tests/test_sidechannel_fuzz.py
+      - name: Atheris coverage-guided harness
+        env:
+          ATHERIS_RUNS: ${{ inputs.atheris_runs || '200000' }}
+        run: |
+          python tests/fuzz/atheris_sidechannel.py -atheris_runs="$ATHERIS_RUNS"
+
+  # -------------------------------------------------------- benchmarks
+  # Smoke-run the bundled corpora through the CLI subcommands the
+  # README advertises. We're not asserting numbers here — that's
+  # what the calibration harness and the consortium runs are for —
+  # we're asserting the commands still exit 0 with the bundled data.
+  benchmarks:
+    name: benchmarks · CLI smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install with [bench] extra
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,bench]"
+      - name: Prepare results dir
+        run: mkdir -p bench-results
+      - name: bench (semantic propagation default corpus)
+        run: flowwarden bench-semantic --write-results bench-results/bench-semantic.json
+      - name: bench-llm-replay (marker preservation)
+        run: flowwarden bench-llm-replay --write-results bench-results/bench-llm-replay.json
+      - name: bench-overhead
+        run: |
+          flowwarden bench-overhead \
+            --iters 5000 \
+            --fail-over-budget \
+            --write-results bench-results/bench-overhead.json
+      - name: bench-attestation
+        run: flowwarden bench-attestation --write-results bench-results/bench-attestation.json
+      - name: bench (sidechannel preservation)
+        run: flowwarden bench > bench-results/bench-sidechannel.txt
+      - name: bench (labelset matches_any O(n) slope gate)
+        run: |
+          python benchmarks/labelset-matches-any/bench.py \
+            --base 512 --steps 5 --reps 5 --max-slope 1.4 \
+            --csv bench-results/labelset-matches-any.csv
+      - name: bench (Comet-Σ L1 runtime emission latency, step #6)
+        run: |
+          python benchmarks/comet-sigma-l1-runtime/bench.py \
+            --iters 20000 \
+            --projection-iters 500 \
+            --artifact-iters 200 \
+            --write-results bench-results/bench-comet-sigma-l1-runtime.json \
+            --csv bench-results/bench-comet-sigma-l1-runtime.csv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-results-${{ github.run_id }}
+          path: bench-results/
+
+  # ------------------------------------------------ optional embeddings
+  # The default install ships a deterministic, offline hashed-n-gram
+  # backend (`flowwarden/embedding.py`). The optional sentence-
+  # transformers backend is large and pulls a model at first use, so
+  # it must never be required by PR CI. This job exercises it nightly
+  # to catch upstream API drift early.
+  embeddings:
+    name: embeddings · optional sentence-transformers backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install with [embeddings] extra
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,embeddings]"
+      - name: Embedding backend smoke
+        # Opt-in env var so any test marked
+        # @pytest.mark.skipif(env != '1') runs here. If no such
+        # tests exist yet, the extras-only import smoke below still
+        # catches packaging regressions.
+        env:
+          FW_RUN_OPTIONAL_EMBEDDINGS: "1"
+        run: |
+          python -c "import sentence_transformers; print(sentence_transformers.__version__)"
+          pytest -q --tb=short tests/test_embedding_extensions.py

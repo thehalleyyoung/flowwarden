@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/runtime/__init__.py
+# hypothesis_version: 6.148.7
+
+[160, ',', '...', '.fw', '<inline>', '<input>', '<llm_input>', '<policy-object>', '<temporal>', 'ALLOW', 'AgentRun', 'AgentRun | None', 'FORBID', 'FlowViolation', 'Path', 'REDACT', 'REQUIRE_FAIL', 'REQUIRE_OK', '__attrs__', 'agent_event', 'bytes_removed', 'col', 'current_run', 'data', 'decision', 'decisions', 'event', 'fired', 'graph', 'guard', 'install', 'kind', 'l', 'label', 'labels', 'line', 'llm', 'llm_call', 'marker:', 'metadata', 'model', 'name', 'node_id', 'occurrences', 'os.PathLike[str]', 'output_bytes', 'policy.fw@v0', 'redact_value', 'redacted_spans', 'redaction', 'replacement', 'rule', 'rule_line', 'rule_lines', 'rules', 'run_end', 'run_id', 'run_start', 'sink_kind', 'sink_name', 'source_file', 'source_line', 'stub', 't', 'temporal', 'tool', 'tool_call', 'tuple[Policy, str]', 'utf-8', 'via', 'violation']

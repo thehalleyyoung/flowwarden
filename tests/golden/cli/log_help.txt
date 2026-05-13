@@ -1,0 +1,15 @@
+usage: flowwarden log [-h] {anchor,verify-receipt,root,consistency,tail} ...
+
+positional arguments:
+  {anchor,verify-receipt,root,consistency,tail}
+    anchor              append an attestation to a transparency log and emit a
+                        verifier receipt
+    verify-receipt      verify an AttestationReceipt against the attestation
+                        it covers
+    root                print log size + Merkle root
+    consistency         emit and/or verify an RFC-6962 consistency proof
+                        between two STHs of the same log
+    tail                print the last N events from a run-log JSONL file
+
+options:
+  -h, --help            show this help message and exit

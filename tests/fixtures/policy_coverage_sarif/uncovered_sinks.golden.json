@@ -1,0 +1,69 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "flowwarden",
+          "informationUri": "https://github.com/gh-flowwarden/flowwarden",
+          "rules": [
+            {
+              "id": "FW0020",
+              "name": "UncoveredSink",
+              "shortDescription": {
+                "text": "Tool sink is not covered by any forbid rule in the policy"
+              },
+              "helpUri": "https://github.com/gh-flowwarden/flowwarden/blob/main/docs/policy-coverage.md",
+              "defaultConfiguration": {
+                "level": "note"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "FW0020",
+          "level": "note",
+          "message": {
+            "text": "Uncovered sink: log_data"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "agent/logger.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 7
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "FW0020",
+          "level": "note",
+          "message": {
+            "text": "Uncovered sink: send_email"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "agent/email.py",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 12
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

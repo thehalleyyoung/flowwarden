@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/adapters/langchain.py
+# hypothesis_version: 6.148.7
+
+['<anon>', '__name__', '_call', '_run', 'description', 'func', 'invoke', 'langchain', 'name', 'run']

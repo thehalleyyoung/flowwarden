@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/adapters/_conformance.py
+# hypothesis_version: 6.148.7
+
+[' |', ' | ', '**Notes:**', ':---', ':---:', 'AWS Bedrock', 'Adapter', 'Anthropic Messages', 'AutoGen tool', 'CrewAI tool', 'LangChain tool', 'MCP server', 'MCP tool (single)', 'Marker injection', 'Marker parse', 'OpenAI tool', 'Streaming', 'Structured errors', 'Tool-return tagging', 'Type', 'anthropic_llm', 'autogen', 'bedrock_llm', 'crewai', 'langchain', 'llm', 'marker_injection', 'marker_parse', 'mcp_server', 'mcp_tool', 'n/a', 'no', 'openai_llm', 'openai_tool', 'policy_enforcement', 'streaming', 'structured_errors', 'tool', 'tool_return_tagging', 'vllm_llm', 'yes', '| ', '—', '✓', '✗']

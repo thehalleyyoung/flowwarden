@@ -1,0 +1,4 @@
+# A minimal policy
+rule audit-pii if PII effect audit
+rule deny-secret if Secret effect deny
+rule allow-public if Public effect allow

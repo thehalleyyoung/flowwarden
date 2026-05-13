@@ -1,0 +1,42 @@
+From HEAD Mon Sep 17 00:00:00 2001
+From: Hypothesis 6.148.7 <no-reply@hypothesis.works>
+Date: Tue, 12 May 2026 18:53:28
+Subject: [PATCH] Hypothesis: add explicit examples
+
+---
+--- ./tests/test_provenance_invariants.py
++++ ./tests/test_provenance_invariants.py
+@@ -322,6 +322,7 @@
+ 
+ @given(n_mid=st.integers(min_value=0, max_value=8))
+ @settings(max_examples=30)
++@example(n_mid=0).via("discovered failure")
+ def test_property_linear_chain_always_valid(n_mid: int) -> None:
+     """Any linear chain of well-formed nodes passes validate_invariants."""
+     validate_invariants(_make_chain_graph(n_mid))
+@@ -347,6 +348,13 @@
+     edge_size=st.integers(min_value=0, max_value=500),
+ )
+ @settings(max_examples=40)
++@example(
++    # The test always failed when commented parts were varied together.
++    node_lo=0,  # or any other generated value
++    node_size=1,  # or any other generated value
++    offset=0,  # or any other generated value
++    edge_size=0,  # or any other generated value
++).via("discovered failure")
+ def test_property_edge_in_bounds_always_passes(
+     node_lo: int, node_size: int, offset: int, edge_size: int
+ ) -> None:
+@@ -371,6 +379,11 @@
+     node_size=st.integers(min_value=1, max_value=500),
+ )
+ @settings(max_examples=30)
++@example(
++    # The test always failed when commented parts were varied together.
++    node_lo=0,  # or any other generated value
++    node_size=1,  # or any other generated value
++).via("discovered failure")
+ def test_property_edge_out_of_bounds_always_rejected(
+     node_lo: int, node_size: int
+ ) -> None:

@@ -1,0 +1,23 @@
+{
+  "expected": {
+    "canonical": {
+      "config": [],
+      "rules": [],
+      "spec_kind": "fw-ifc/policy-ir",
+      "spec_version": "fw-ifc-v0.1-draft",
+      "temporal_rules": [],
+      "version": "v1"
+    },
+    "canonical_json": "{\"config\":[],\"rules\":[],\"spec_kind\":\"fw-ifc/policy-ir\",\"spec_version\":\"fw-ifc-v0.1-draft\",\"temporal_rules\":[],\"version\":\"v1\"}",
+    "digest_sha256": "433cc54f46db1b4c3213ddc0e4c8fc54432aa2231e0bb23b3e06732baa995125"
+  },
+  "inputs": {
+    "fw_source": ""
+  },
+  "meta": {
+    "description": "An empty .fw policy lowers to an IR with no rules.",
+    "kind": "policy-ir",
+    "name": "01-policy-empty",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

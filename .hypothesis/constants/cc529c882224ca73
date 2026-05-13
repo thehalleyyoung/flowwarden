@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/tuning.py
+# hypothesis_version: 6.148.7
+
+[0.0, 120, 200, '# RAG tuning report', '## Winner', ', ', '-inf', 'DEFAULT_CHUNK_SIZES', 'DEFAULT_OVERLAPS', 'DEFAULT_RETRIEVERS', 'DEFAULT_STRATEGIES', 'FAIL', 'RETRIEVER_METHODS', 'TuningConfig', 'TuningReport', 'TuningTrial', 'auto', 'auto_tune', 'best', 'bm25', 'chunk_size', 'config', 'dense', 'elapsed_s', 'error', 'granularity', 'grid_size', 'hybrid', 'k', 'markdown_heading', 'metric', 'metrics', 'mmr', 'n_chunks', 'n_queries', 'ndcg@k', 'overlap', 'query', 'query_bm25', 'query_hybrid', 'query_mmr', 'recursive', 'retriever', 'score', 'strategy', 'trials', 'tune_pipeline', 'window']

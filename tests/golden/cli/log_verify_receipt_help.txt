@@ -1,0 +1,8 @@
+usage: flowwarden log verify-receipt [-h] --attestation ATTESTATION
+                                     --receipt RECEIPT [--allow-unsigned-sth]
+
+options:
+  -h, --help            show this help message and exit
+  --attestation ATTESTATION
+  --receipt RECEIPT
+  --allow-unsigned-sth  don't require the STH to carry a signature

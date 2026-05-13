@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/integration_certification.py
+# hypothesis_version: 6.148.7
+
+[0.0, 1.0, 1000, '%20', '1.0.0', 'IntegrationSpec', 'a', 'adapter_name', 'additional_notes', 'answer', 'badge_markdown', 'badge_url', 'batch_query', 'brightgreen', 'capability', 'capability_results', 'certified_at', 'contact_email', 'detail', 'documentation_url', 'errors', 'framework_version', 'latency_ms', 'metadata', 'ok', 'passed', 'product_name', 'provenance', 'python_version', 'ragdoctor certified', 'ragdoctor_version', 'red', 'register_integration', 'repository_url', 'required', 'retrieve', 'retrieve_stream', 'scorecard_hash', 'spec', 'str | Path', 'stream', 'streaming', 'structured_output', 'trace', 'unknown', 'utf-8', 'vendor_name']

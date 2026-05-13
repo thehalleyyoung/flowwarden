@@ -1,0 +1,20 @@
+usage: flowwarden bench-semantic [-h] [--corpus CORPUS]
+                                 [--threshold THRESHOLD] [--cases]
+                                 [--write-results WRITE_RESULTS]
+                                 [--min-recall MIN_RECALL]
+                                 [--min-precision MIN_PRECISION]
+                                 [--export-csv PATH]
+
+options:
+  -h, --help            show this help message and exit
+  --corpus CORPUS       path to corpus.jsonl (default: bundled)
+  --threshold THRESHOLD
+                        cosine threshold
+  --cases               include per-case rows in output
+  --write-results WRITE_RESULTS
+                        also write JSON report to this path
+  --min-recall MIN_RECALL
+                        exit 1 if recall below this
+  --min-precision MIN_PRECISION
+                        exit 1 if precision below
+  --export-csv PATH     write per-example latency and decision to a CSV file

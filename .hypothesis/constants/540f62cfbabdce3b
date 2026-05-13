@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/embedding.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.32, 0.4, 0.5, 0.78, 1.0, 256, 384, 1536, 3072, '(?<=[.!?])\\s+|\\n+', 'EMBED_DIM', 'EmbeddingBackend', 'EnsembleBackend', 'HashedNGramBackend', 'NGRAM_N', 'RecoveryHit', 'TokenTfIdfBackend', '[A-Za-z0-9_]+', 'benchmarks', 'corpus.jsonl', 'cosine', 'default', 'default_idf_weights', 'default_token_idf', 'dim', 'dim must be positive', 'ed', 'embed', 'ensemble', 'es', 'fit_idf', 'fit_token_idf', 'get_default_backend', 'hashed', 'hashed-ngram', 'hits', 'ing', 'little', 'make_backend', 'openai', 'rewrite', 's', 'semantic-propagation', 'set_default_backend', 'split_sentences', 'st', 'token-tfidf', 'token_tfidf', 'tool_output', 'utf-8']

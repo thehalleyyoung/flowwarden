@@ -1,0 +1,20 @@
+usage: flowwarden static [-h] [--policy POLICY] [--sarif SARIF] [--no-fail]
+                         [--parallel N] [--exclude PATTERN]
+                         [--sarif-level {error,warning,note}]
+                         path
+
+positional arguments:
+  path
+
+options:
+  -h, --help            show this help message and exit
+  --policy POLICY       evaluate flows against this policy file
+  --sarif SARIF         write SARIF report to this path
+  --no-fail             exit 0 even when violations are found
+  --parallel N          number of worker processes for parallel analysis
+                        (default: 1)
+  --exclude PATTERN     glob pattern (relative to PATH) to skip; may be
+                        repeated
+  --sarif-level {error,warning,note}
+                        override the SARIF severity level for all violations
+                        (default: use per-violation level)

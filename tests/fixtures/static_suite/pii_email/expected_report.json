@@ -1,0 +1,122 @@
+{
+  "schema_version": "1.0",
+  "flowwarden_version": "<VERSION>",
+  "root": "<ROOT>",
+  "policy": {
+    "path": "tests/fixtures/static_suite/pii_email/policy.fw",
+    "sha256": "1d84b33bc8f8ec6ca90e7c6e265f8e0357699a35091796d789efb54f23f2e58a"
+  },
+  "tools": [
+    {
+      "name": "lookup_customer",
+      "file": "app.py",
+      "line": 13,
+      "returns": "PII",
+      "accepts": {},
+      "return_labels": [
+        {
+          "name": "pii",
+          "raw": "Label('pii', level='confidential')",
+          "attrs": {
+            "level": "confidential"
+          }
+        }
+      ],
+      "accept_labels": {}
+    },
+    {
+      "name": "send_email",
+      "file": "app.py",
+      "line": 18,
+      "returns": null,
+      "accepts": {
+        "to": "'external'",
+        "body": "'external'"
+      },
+      "return_labels": [],
+      "accept_labels": {
+        "to": [
+          {
+            "name": "external",
+            "raw": "'external'",
+            "attrs": {}
+          }
+        ],
+        "body": [
+          {
+            "name": "external",
+            "raw": "'external'",
+            "attrs": {}
+          }
+        ]
+      }
+    }
+  ],
+  "flows": [
+    {
+      "source_tool": "lookup_customer",
+      "sink_tool": "send_email",
+      "sink_arg": "body",
+      "labels": [
+        "pii"
+      ],
+      "via": [
+        "record"
+      ],
+      "file": "app.py",
+      "line": 24
+    },
+    {
+      "source_tool": "lookup_customer",
+      "sink_tool": "send_email",
+      "sink_arg": "body",
+      "labels": [
+        "pii"
+      ],
+      "via": [
+        "body"
+      ],
+      "file": "app.py",
+      "line": 30
+    }
+  ],
+  "violations": [
+    {
+      "rule_id": "FW0010",
+      "level": "error",
+      "message": "Forbidden flow: lookup_customer -> send_email (arg=body, labels=[pii])  blocked by `forbid label(pii) flow_to tool(send_email).` (policy.fw:1)",
+      "rule": "forbid label(pii) flow_to tool(send_email).",
+      "policy_line": 1,
+      "file": "app.py",
+      "line": 24,
+      "source_tool": "lookup_customer",
+      "sink_tool": "send_email",
+      "sink_arg": "body",
+      "labels": [
+        "pii"
+      ]
+    },
+    {
+      "rule_id": "FW0010",
+      "level": "error",
+      "message": "Forbidden flow: lookup_customer -> send_email (arg=body, labels=[pii])  blocked by `forbid label(pii) flow_to tool(send_email).` (policy.fw:1)",
+      "rule": "forbid label(pii) flow_to tool(send_email).",
+      "policy_line": 1,
+      "file": "app.py",
+      "line": 30,
+      "source_tool": "lookup_customer",
+      "sink_tool": "send_email",
+      "sink_arg": "body",
+      "labels": [
+        "pii"
+      ]
+    }
+  ],
+  "summary": {
+    "tool_count": 2,
+    "flow_count": 2,
+    "violation_count": 2,
+    "error_count": 2,
+    "warning_count": 0
+  }
+}

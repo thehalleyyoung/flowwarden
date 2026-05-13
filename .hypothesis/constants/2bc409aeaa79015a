@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/examples/09-autogen-pii-guard.py
+# hypothesis_version: 6.148.7
+
+['09-autogen-pii-guard', '__main__', 'audit@example.com', 'body', 'body_len', 'c-42', 'confidential', 'customer_id', 'decisions', 'expected_sink', 'expected_violation', 'external', 'graph', 'id', 'lookup_customer', 'object', 'pii', 'policy', 'properties', 'raised', 'required', 'send_email', 'sent', 'string', 'title', 'to', 'type', 'violation_text']

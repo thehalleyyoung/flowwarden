@@ -1,0 +1,27 @@
+# Flaky-test quarantine manifest. See docs/flaky-test-policy.md.
+#
+# Every entry in this file deselects the corresponding test from the default
+# pytest run (via the tests/_flowwarden_quarantine_plugin.py plugin) and
+# enrolls it in the nightly retry runner (scripts/run_quarantined.py).
+#
+# Adding an entry MUST be done in the same PR that adds the @pytest.mark.flaky
+# marker. The guard test tests/test_flaky_quarantine_policy.py enforces both
+# directions of that invariant on every CI run.
+#
+# Schema (per entry):
+#
+#   [[quarantined]]
+#   nodeid        = "<file>::<test>"     # required, must resolve at collection time
+#   owner         = "@gh-handle"         # required
+#   reason        = "<root cause sketch>" # required
+#   issue         = "<URL or gh-NNN>"    # required
+#   opened        = "YYYY-MM-DD"         # required, ISO date in the past
+#   expires       = "YYYY-MM-DD"         # required, ISO date <=90 days from opened
+#   max_fail_rate = 0.0                  # optional, default 0.0; 0..1; nightly enforces
+#
+# The current list is INTENTIONALLY EMPTY. The flowwarden suite is fully
+# deterministic at the time this policy lands (547 tests, 0 flakes observed
+# across the audit window). Any future addition must justify itself in code
+# review against docs/flaky-test-policy.md.
+
+quarantined = []

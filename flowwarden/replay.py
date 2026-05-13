@@ -302,3 +302,99 @@ def evaluate_replay_corpus(
 def replay_iter(path: str | Path | None = None) -> Iterator[LLMTrace]:
     """Stream traces from the replay corpus."""
     yield from load_replay_corpus(path)
+
+
+class ReplayCorpus:
+    """Mutable in-memory collection of :class:`LLMTrace` records.
+
+    Entries can be added one at a time via :meth:`add_entry`, persisted to
+    a JSONL file via :meth:`save`, and reloaded via the :meth:`load`
+    classmethod.  The corpus is interoperable with :func:`load_replay_corpus`
+    — any file written by :meth:`save` can be read back by both routes.
+    """
+
+    def __init__(self) -> None:
+        self._entries: list[LLMTrace] = []
+
+    # ------------------------------------------------------------------
+    # Mutation
+    # ------------------------------------------------------------------
+
+    def add_entry(
+        self,
+        *,
+        id: str,
+        model_class: str,
+        task: str,
+        labels: list[str],
+        tagged_input: str,
+        response: str,
+        expected: str = "preserved",
+    ) -> LLMTrace:
+        """Append a new :class:`LLMTrace` and return it."""
+        trace = LLMTrace(
+            id=id,
+            model_class=model_class,
+            task=task,
+            labels=tuple(labels),
+            tagged_input=tagged_input,
+            response=response,
+            expected=expected,
+        )
+        self._entries.append(trace)
+        return trace
+
+    # ------------------------------------------------------------------
+    # Collection protocol
+    # ------------------------------------------------------------------
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def __iter__(self) -> Iterator[LLMTrace]:
+        return iter(self._entries)
+
+    def __getitem__(self, index: int) -> LLMTrace:
+        return self._entries[index]
+
+    @property
+    def traces(self) -> list[LLMTrace]:
+        """Return a shallow copy of the internal entry list."""
+        return list(self._entries)
+
+    # ------------------------------------------------------------------
+    # Persistence
+    # ------------------------------------------------------------------
+
+    def save(self, path: str | Path) -> None:
+        """Write all entries to *path* as newline-delimited JSON.
+
+        The output format is identical to what :func:`load_replay_corpus`
+        expects, so any file written here can be loaded by either route.
+        """
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("w", encoding="utf-8") as fh:
+            for trace in self._entries:
+                fh.write(
+                    json.dumps(
+                        {
+                            "id": trace.id,
+                            "model_class": trace.model_class,
+                            "task": trace.task,
+                            "labels": list(trace.labels),
+                            "tagged_input": trace.tagged_input,
+                            "response": trace.response,
+                            "expected": trace.expected,
+                        }
+                    )
+                    + "\n"
+                )
+
+    @classmethod
+    def load(cls, path: str | Path) -> "ReplayCorpus":
+        """Load a JSONL corpus file into a new :class:`ReplayCorpus`."""
+        corpus = cls()
+        for trace in load_replay_corpus(path):
+            corpus._entries.append(trace)
+        return corpus

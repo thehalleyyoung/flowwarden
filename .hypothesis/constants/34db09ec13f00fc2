@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/release_pack.py
+# hypothesis_version: 6.148.7
+
+['  manifest.json', '%Y-%m-%dT%H:%M:%SZ', ',', '.bom.json', '.exe', '.json', '.rekor.json', '.sig.json', '.tar.gz', '.whl', '.zip', ':', 'MANIFEST_SCHEMA', 'OK', 'SHA256SUMS', 'alg', 'archive_path', 'artifact', 'binaries', 'body', 'build_release_pack', 'contents', 'created_at', 'ed25519', 'ed25519:', 'flowwarden_version', 'kind', 'load_and_verify_pack', 'manifest.json', 'other', 'pack_id', 'quarter', 'r:gz', 'rekor', 'rekor/', 'rekor_anchored', 'rekor_proof', 'sbom', 'sboms', 'schema', 'sdist_or_binary', 'sha256', 'sha256:', 'sig', 'signature', 'signature_chain', 'signatures/', 'signer', 'size_bytes', 'utf-8', 'version', 'w:gz', 'wheel', 'wheels']

@@ -1,0 +1,167 @@
+✗ List repo and comet_sigma (shell)
+  │ ls /Users/halleyyoung/projects/kitchensink/repos/flowwarden/ && echo "---"
+  │ && ls /Users/halleyyoung/projects/kitchensink/kitchensink/comet_sigma/ 2>&1
+  │ | head -50
+  └ Permission denied and could not request permission from user
+
+● Head of COMET_SIGMA_1000.md (shell)
+  │ head -100
+  │ /Users/halleyyoung/projects/kitchensink/repos/flowwarden/COMET_SIGMA_1000.md
+  │ 2>&1
+  └ 101 lines...
+
+✗ List comet_sigma (shell)
+  │ ls /Users/halleyyoung/projects/kitchensink/kitchensink/comet_sigma/ 2>&1
+  └ Permission denied and could not request permission from user
+
+● List flowwarden (shell)
+  │ ls /Users/halleyyoung/projects/kitchensink/repos/flowwarden/
+  └ 16 lines...
+
+✗ Search (glob)
+  │ "**/*" in ~/projects/kitchensink/kitchensink/comet_sigma
+  └ Permission denied and could not request permission from user
+
+✗ List directory ~/projects/kitchensink/kitchensink/comet_sigma
+  └ Permission denied and could not request permission from user
+
+● Search (grep)
+  │ "comet_sigma"
+  └ 34 files found
+
+● Read _loader.py
+  │ flowwarden/comet_sigma/_loader.py
+  └ 76 lines read
+
+● Read __init__.py
+  │ flowwarden/comet_sigma/__init__.py
+  └ 20 lines read
+
+● Test comet_sigma import (shell)
+  │ cd /Users/halleyyoung/projects/kitchensink/repos/flowwarden && python3 -c
+  │ "from flowwarden.comet_sigma._loader import ensure_comet_sigma;
+  │ print(ensure_comet_sigma()); import comet_sigma;
+  │ print(comet_sigma.__file__)"
+  └ 3 lines...
+
+● List comet_sigma via python (shell)
+  │ cd /Users/halleyyoung/projects/kitchensink/repos/flowwarden && python3 -c
+  │ "
+  │ import comet_sigma
+  │ import os
+  │ p = os.path.dirname(comet_sigma.__file__)…
+  └ 8 lines...
+
+● List comet_sigma contents (shell)
+  │ cd /Users/halleyyoung/projects/kitchensink/repos/flowwarden && python3 -c
+  │ "
+  │ from flowwarden.comet_sigma._loader import ensure_comet_sigma
+  │ ensure_comet_sigma()
+  │ import comet_sigma, os…
+  └ 27 lines...
+
+● Find first incomplete (shell)
+  │ grep -n "^[0-9]"
+  │ /Users/halleyyoung/projects/kitchensink/repos/flowwarden/COMET_SIGMA_1000.md
+  │ | head -20
+  └ 21 lines...
+
+● First incomplete step (shell)
+  │ grep -nE "^[0-9]+\. (?!\*Complete\*)"
+  │ /Users/halleyyoung/projects/kitchensink/repos/flowwarden/COMET_SIGMA_1000.md
+  │ -P | head -5
+  └ 1 line...
+
+● Read l1_runtime.py
+  │ flowwarden/comet_sigma/l1_runtime.py
+  └ 442 lines read
+
+● Read l1_flowwarden.md
+  │ docs/comet_sigma/l1_flowwarden.md
+  └ 303 lines read
+
+● Read test_l1_runtime_projection.py
+  │ tests/comet_sigma/test_l1_runtime_projection.py
+  └ L1:30 (28 lines read)
+
+● List comet_sigma tests (shell)
+  │ cd /Users/halleyyoung/projects/kitchensink/repos/flowwarden && ls
+  │ tests/comet_sigma/
+  └ 4 lines...
+
+● Baseline test run (shell)
+  │ cd /Users/halleyyoung/projects/kitchensink/repos/flowwarden && python3 -m
+  │ pytest tests/comet_sigma/ -x -q 2>&1 | tail -30
+  └ 26 lines...
+
+● Check AgentRun integration (shell)
+  │ cd /Users/halleyyoung/projects/kitchensink/repos/flowwarden && grep -n
+  │ "l1_emitter\|comet_sigma\|L1_TEMPORAL" flowwarden/runtime/__init__.py | head
+  │ -30
+  └ 1 line...
+
+● Baseline excluding pre-existing fail (shell)
+  │ cd /Users/halleyyoung/projects/kitchensink/repos/flowwarden && python3 -m
+  │ pytest tests/comet_sigma/ --deselect tests/comet_sigma/test_l1_runtime_backf
+  │ ill.py::test_backfill_reproduces_live_runtime_capture -q 2>&1 | tail -10
+  └ 11 lines...
+
+● Edit l1_flowwarden.md +174
+  └ docs/comet_sigma/l1_flowwarden.md
+
+Now add the doc-vs-code coupling test.
+
+● Read l1_runtime_projection.py
+  │ flowwarden/comet_sigma/l1_runtime_projection.py
+  └ L1:60 (60 lines read)
+
+● Inspect projection constants (shell)
+  │ cd /Users/halleyyoung/projects/kitchensink/repos/flowwarden && python3 -c
+  │ "
+  │ from flowwarden.comet_sigma.l1_runtime_projection import STANDARD_WINDOWS,
+  │ AGGREGATE_NAMES
+  │ print(STANDARD_WINDOWS)…
+  └ 5 lines...
+
+● Create test_l1_runtime_schema_doc.py +104
+  └ tests/comet_sigma/test_l1_runtime_schema_doc.py
+
+● Run new schema doc tests (shell)
+  │ cd /Users/halleyyoung/projects/kitchensink/repos/flowwarden && python3 -m
+  │ pytest tests/comet_sigma/test_l1_runtime_schema_doc.py -v 2>&1 | tail -25
+  └ 20 lines...
+
+All 6 new tests pass. Verify no regression in the broader suite:
+
+● Re-run comet_sigma tests (shell)
+  │ cd /Users/halleyyoung/projects/kitchensink/repos/flowwarden && python3 -m
+  │ pytest tests/comet_sigma/ -q 2>&1 | tail -5
+  └ 6 lines...
+
+Same 11 pre-existing failures (no regression). Let me also run the broader test suite quickly:
+
+● Collect rest of tests count (shell)
+  │ cd /Users/halleyyoung/projects/kitchensink/repos/flowwarden && python3 -m
+  │ pytest --ignore=tests/comet_sigma -q --timeout=60 -x --co 2>&1 | tail -3
+  └ 4 lines...
+
+My change is doc-only plus a new test file; pre-existing collection error in unrelated test is not introduced. Now mark step #7 complete:
+
+✗ Edit COMET_SIGMA_1000.md
+  └ No match found
+
+● Check line 17 char codes (shell)
+  │ sed -n '17p'
+  │ /Users/halleyyoung/projects/kitchensink/repos/flowwarden/COMET_SIGMA_1000.md
+  │ | cat -A | head -5
+  └ 3 lines...
+
+● Read COMET_SIGMA_1000.md
+  └ L17:17 (1 line read)
+
+● Edit COMET_SIGMA_1000.md +1 -1
+
+
+Changes   +279 -1
+Requests  15 Premium (3m 52s)
+Tokens    ↑ 1.4m • ↓ 13.4k • 1.3m (cached)

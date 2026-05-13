@@ -1,0 +1,24 @@
+# HIPAA Privacy Rule §164.502 — Uses and Disclosures of Protected Health Information
+#
+# PHI may only be disclosed for treatment, payment, or health-care
+# operations (TPO) without a written authorisation. Any flow labelled
+# `phi_disclosure` that reaches a non-TPO sink is forbidden.
+#
+# Reference: 45 CFR §164.502(a), §164.508 (authorisation requirement),
+#            §164.514 (de-identification safe harbour).
+
+# Unauthorised disclosures of PHI to external parties.
+forbid label(phi_disclosure)      flow_to sink(external).
+forbid label(phi_disclosure)      flow_to tool(send_email).
+forbid label(phi_disclosure)      flow_to tool(send_*).
+forbid label(phi_disclosure)      flow_to tool(http_post).
+forbid label(phi_disclosure)      flow_to tool(http_*).
+forbid label(phi_disclosure)      flow_to tool(third_party_share).
+forbid label(phi_disclosure)      flow_to tool(webhook_*).
+
+# PHI must not be passed to an LLM without an explicit treatment context.
+forbid label(phi_disclosure)      flow_to llm_call(*).
+
+# Re-identification from a supposedly de-identified dataset is a disclosure.
+forbid label(reidentification_risk) flow_to sink(external).
+forbid label(reidentification_risk) flow_to tool(third_party_share).

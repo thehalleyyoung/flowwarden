@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/certification.py
+# hypothesis_version: 6.148.7
+
+['%Y-%m-%dT%H:%M:%SZ', '1.0.0', 'CapabilityResult', 'CertificationError', 'CertificationResult', 'VersionMatrixEntry', 'a', 'adapter_name', 'answer', 'capabilities', 'capability', 'cert_version', 'certified_at', 'claimed', 'error', 'errors', 'fixture_hash', 'framework_version', 'load_version_matrix', 'metadata', 'passed', 'probe_query', 'python_version', 'ragdoctor_version', 'retrieve', 'run_certification', 'sentinel', 'str | Path', 'stream', 'streaming', 'trace', 'unknown', 'utf-8']

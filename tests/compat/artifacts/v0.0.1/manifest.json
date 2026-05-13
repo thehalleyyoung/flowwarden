@@ -1,0 +1,15 @@
+{
+  "ed25519_did":"did:key:z6MktwupdmLXVVqTzCw4i46r4uGyosGXRnR3XjN4Zq7oMMsw",
+  "ed25519_seed_hex":"9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+  "files":{
+    "attestation_ed25519.json":"Ed25519 signature-chain attestation",
+    "attestation_hmac.json":"HMAC-SHA256 signed attestation",
+    "policies/starter_min.fw":"minimal 2-rule starter policy"
+  },
+  "hmac_secret_utf8":"flowwarden-compat-v0.0.1-hmac-secret",
+  "policy_path":"policies/starter_min.fw",
+  "policy_version":"policy.fw@sha256:fbdd58a9f3a5",
+  "response_text":"Customer 77: Jane Doe summary (redacted).",
+  "run_id":"compat-v0.0.1-run-0001",
+  "spec_version":"v0.0.1"
+}

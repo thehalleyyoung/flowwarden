@@ -1,0 +1,14 @@
+usage: flowwarden policy check-coverage [-h] --policy POLICY [--sarif OUT]
+                                        [--quiet]
+                                        path
+
+check policy coverage over discovered @tool defs
+
+positional arguments:
+  path             source file or directory to scan for @tool definitions
+
+options:
+  -h, --help       show this help message and exit
+  --policy POLICY  policy .fw file to check against
+  --sarif OUT      write SARIF 2.1.0 output to OUT in addition to stdout
+  --quiet          suppress human-readable output (useful in CI pipelines)

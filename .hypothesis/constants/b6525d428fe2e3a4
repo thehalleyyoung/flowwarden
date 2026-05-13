@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/_retry.py
+# hypothesis_version: 6.148.7
+
+[1.0, 2.0, 60.0, 401, 403, 429, 500, 600, '_T']

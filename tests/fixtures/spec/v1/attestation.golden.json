@@ -1,0 +1,31 @@
+{
+  "label_inheritance": [
+    {
+      "channel": "data",
+      "labels": [
+        "pii"
+      ],
+      "node_id": "n2",
+      "output_bytes": [
+        0,
+        80
+      ],
+      "source_node_id": "n1"
+    }
+  ],
+  "policy_decisions": [
+    {
+      "decision": "ALLOW",
+      "fired": false,
+      "rule": "forbid label(pii) flow_to sink(send_email)",
+      "step": 1
+    }
+  ],
+  "policy_version": "starter.fw@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "provenance_graph_hash": "sha256:e802af2258960a9fe50fb815aeccf9886a95029795af47b9f65dcc4481e206d9",
+  "response_hash": "sha256:e01b07e3d10c4f70d15b0c0a68bf5ada75de55026f4cb32dc6d5d1686eabde59",
+  "run_id": "golden-run-001",
+  "schema": "cyclonedx-ai/1.0-flowwarden",
+  "sig": "",
+  "signer": "did:key:flowwarden-golden-test"
+}

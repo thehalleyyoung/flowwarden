@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/adapters/mcp.py
+# hypothesis_version: 6.148.7
+
+['call_tool', 'description', 'inputSchema', 'input_schema', 'list_tools', 'mcp', 'name', 'tools']

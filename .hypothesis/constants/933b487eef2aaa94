@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/langchain.py
+# hypothesis_version: 6.148.7
+
+['answer', 'content', 'context', 'context_documents', 'documents', 'invoke', 'langchain', 'output', 'page_content', 'query', 'result', 'run', 'source_documents', 'text']

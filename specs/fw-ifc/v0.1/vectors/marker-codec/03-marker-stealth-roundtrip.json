@@ -1,0 +1,44 @@
+{
+  "expected": {
+    "canonical": {
+      "body": "secret",
+      "confidence_ppm": 1000000,
+      "end": 12,
+      "id": "1",
+      "inner": [],
+      "labels": [
+        {
+          "attrs": [],
+          "level": "restricted",
+          "name": "secret",
+          "role": null
+        }
+      ],
+      "mac": null,
+      "start": 0
+    },
+    "canonical_json": "{\"body\":\"secret\",\"confidence_ppm\":1000000,\"end\":12,\"id\":\"1\",\"inner\":[],\"labels\":[{\"attrs\":[],\"level\":\"restricted\",\"name\":\"secret\",\"role\":null}],\"mac\":null,\"start\":0}",
+    "digest_sha256": "1ccef869255ece390f1a47ce4907443764191686afdf96811274cbff610c6fec"
+  },
+  "inputs": {
+    "encoded_wire_form_hex": "e281a3e281a3e2808ce281a3736563726574e281a3e281a420746f6b656e2068657265",
+    "hmac_key_hex": "00000000000000000000000000000000",
+    "labelled_segments": [
+      [
+        "secret",
+        [
+          "secret@restricted"
+        ]
+      ]
+    ],
+    "plaintext": "secret token here",
+    "signed": true,
+    "stealth": true
+  },
+  "meta": {
+    "description": "Signed zero-width-stealth marker round-trip. The ``encoded_wire_form_hex`` field encodes the wire bytes as UTF-8 hex because the codepoints themselves are non-printing.",
+    "kind": "marker-codec",
+    "name": "03-marker-stealth-roundtrip",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

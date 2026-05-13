@@ -1,0 +1,9 @@
+usage: flowwarden log consistency [-h] --log LOG --from-size FROM_SIZE
+                                  [--to-size TO_SIZE] [--output OUTPUT]
+
+options:
+  -h, --help            show this help message and exit
+  --log LOG
+  --from-size FROM_SIZE
+  --to-size TO_SIZE
+  --output OUTPUT

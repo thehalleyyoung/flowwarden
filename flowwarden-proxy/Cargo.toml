@@ -1,0 +1,15 @@
+[package]
+name        = "fwd"
+version     = "0.0.1"
+edition     = "2021"
+license     = "Apache-2.0"
+description = "flowwarden proxy (fwd) — policy-enforcement sidecar proxy."
+
+[[bin]]
+name = "fwd"
+path = "src/main.rs"
+
+[dependencies]
+fw_labels  = { workspace = true }
+fw_markers = { workspace = true }
+fw_policy  = { workspace = true }

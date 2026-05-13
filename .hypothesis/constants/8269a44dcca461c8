@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/ifc_redaction.py
+# hypothesis_version: 6.148.7
+
+['.', 'ClearanceLevel', 'FlowLabel', 'FlowPolicy', 'IFCRedactor', 'LabeledField', 'RedactionReceipt', '[REDACTED]', '_flowwarden_labels', 'apply_ifc_redaction', 'compartments', 'field_path', 'hmac_hex', 'label', 'level', 'original_hash', 'owner', 'viewer_clearance', 'viewer_compartments']

@@ -1,0 +1,24 @@
+# OWASP LLM05:2025 — Improper Output Handling
+#
+# LLM output, when used as input to a downstream interpreter (browser,
+# shell, SQL, HTML, markdown renderer with active content, code
+# evaluator), is dangerous. We label LLM outputs as `llm_output` by
+# default and forbid that label flowing into any active interpreter
+# without explicit sanitisation.
+
+forbid label(llm_output) flow_to tool(shell_exec).
+forbid label(llm_output) flow_to tool(eval_python).
+forbid label(llm_output) flow_to tool(eval_javascript).
+forbid label(llm_output) flow_to tool(sql_execute).
+forbid label(llm_output) flow_to tool(html_render_active).
+forbid label(llm_output) flow_to tool(markdown_render_html).
+forbid label(llm_output) flow_to tool(filesystem_write).
+forbid label(llm_output) flow_to tool(browser_navigate).
+
+# Allow if explicitly sanitized (downstream removes the label).
+allow label(sanitized_llm_output) flow_to tool(html_render_active).
+allow label(sanitized_llm_output) flow_to tool(markdown_render_html).
+
+# Coverage requirement at the user-facing response sink: 95% of bytes
+# must trace back to a known provenance source.
+require provenance_coverage(0.95) at sink(user_response).

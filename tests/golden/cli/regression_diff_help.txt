@@ -1,0 +1,13 @@
+usage: flowwarden regression-diff [-h] [--format {json,markdown}]
+                                  [--output OUTPUT] [--fail-on-diff]
+                                  run_a run_b
+
+positional arguments:
+  run_a                 baseline run-log JSONL file
+  run_b                 current run-log JSONL file
+
+options:
+  -h, --help            show this help message and exit
+  --format {json,markdown}
+  --output OUTPUT       write diff to this path; default: stdout
+  --fail-on-diff        exit 1 if any decision differences are found

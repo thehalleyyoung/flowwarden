@@ -1,0 +1,202 @@
+# flowwarden CircleCI orb.
+#
+# This file is a self-contained CircleCI orb definition that can be
+# validated with `circleci orb validate circleci-orb.yml`, packed, and
+# published to the CircleCI orb registry under your namespace:
+#
+#   circleci orb pack . > packed.yml
+#   circleci orb publish packed.yml <namespace>/flowwarden@<version>
+#
+# Or use it directly as an inline orb in your `.circleci/config.yml`:
+#
+#   version: 2.1
+#   orbs:
+#     flowwarden:
+#       # paste the content below this comment
+#   workflows:
+#     analyse:
+#       jobs:
+#         - flowwarden/analyse:
+#             path: src
+#             policy: policies/default.fw
+#
+# Environment variables you may set at the project / pipeline level:
+#   FLOWWARDEN_PATH        Directory to analyse (default: .)
+#   FLOWWARDEN_POLICY      Path to a .fw policy file (optional)
+#   FLOWWARDEN_BASELINE    Path to a baseline JSON file (optional)
+#   FLOWWARDEN_MIN_LEVEL   note|warning|error (default: warning)
+#   FLOWWARDEN_VERSION     PyPI package version (default: latest)
+
+version: 2.1
+
+description: >
+  Run flowwarden static dataflow analysis, store SARIF and attestation
+  artifacts, and optionally fail the job on new policy violations.
+
+display:
+  home_url: https://github.com/flowwarden/flowwarden
+  source_url: https://github.com/flowwarden/flowwarden
+
+executors:
+  default:
+    description: Slim Python image.
+    parameters:
+      python-version:
+        type: string
+        default: "3.11"
+    docker:
+      - image: python:<< parameters.python-version >>-slim
+
+commands:
+  install:
+    description: Install flowwarden from PyPI.
+    parameters:
+      version:
+        description: Version constraint forwarded to pip, e.g. "==0.1.0".
+        type: string
+        default: ""
+    steps:
+      - run:
+          name: Install flowwarden
+          command: |
+            pip install --upgrade "flowwarden<< parameters.version >>"
+
+  scan:
+    description: >
+      Run `flowwarden ci scan` and write SARIF + optional GitLab Code
+      Quality JSON.
+    parameters:
+      path:
+        description: Directory to analyse.
+        type: string
+        default: "."
+      policy:
+        description: Path to a flowwarden policy (.fw) file.
+        type: string
+        default: ""
+      baseline:
+        description: Path to an existing baseline JSON.
+        type: string
+        default: ""
+      min-level:
+        description: Minimum severity (note|warning|error).
+        type: string
+        default: "warning"
+      sarif-output:
+        description: Path to write SARIF.
+        type: string
+        default: "flowwarden.sarif"
+      fail-on-new:
+        description: Exit non-zero if any new (non-baseline) findings appear.
+        type: boolean
+        default: true
+      fail-on-error:
+        description: Exit non-zero if any error-level findings appear.
+        type: boolean
+        default: false
+    steps:
+      - run:
+          name: Run flowwarden ci scan
+          command: |
+            set -euo pipefail
+            ARGS=( ci scan "<< parameters.path >>"
+                   --sarif "<< parameters.sarif-output >>"
+                   --min-level "<< parameters.min-level >>"
+                   --workflow-commands )
+            if [ -n "<< parameters.policy >>" ]; then
+              ARGS+=( --policy "<< parameters.policy >>" )
+            fi
+            if [ -n "<< parameters.baseline >>" ]; then
+              ARGS+=( --baseline "<< parameters.baseline >>" )
+            fi
+            if [ "<< parameters.fail-on-new >>" != "true" ]; then
+              ARGS+=( --no-fail-on-new )
+            fi
+            if [ "<< parameters.fail-on-error >>" = "true" ]; then
+              ARGS+=( --fail-on-error )
+            fi
+            flowwarden "${ARGS[@]}"
+
+  store-artifacts:
+    description: Store SARIF and optional attestation files as CircleCI artifacts.
+    parameters:
+      sarif-output:
+        description: Path to the SARIF file produced by the scan command.
+        type: string
+        default: "flowwarden.sarif"
+      attestation-glob:
+        description: >
+          Shell glob matching pre-generated flowwarden attestation JSON files.
+          Leave empty to skip attestation artifact upload.
+        type: string
+        default: ""
+    steps:
+      - store_artifacts:
+          path: << parameters.sarif-output >>
+          destination: flowwarden/sarif
+      - when:
+          condition: << parameters.attestation-glob >>
+          steps:
+            - run:
+                name: Collect attestation artifacts
+                command: |
+                  mkdir -p /tmp/flowwarden-attestations
+                  cp -f << parameters.attestation-glob >> /tmp/flowwarden-attestations/ || true
+            - store_artifacts:
+                path: /tmp/flowwarden-attestations
+                destination: flowwarden/attestations
+
+jobs:
+  analyse:
+    description: >
+      Full flowwarden CI pipeline: install, scan, store artifacts.
+    executor:
+      name: default
+      python-version: << parameters.python-version >>
+    parameters:
+      python-version:
+        type: string
+        default: "3.11"
+      flowwarden-version:
+        description: flowwarden version constraint, e.g. "==0.1.0".
+        type: string
+        default: ""
+      path:
+        type: string
+        default: "."
+      policy:
+        type: string
+        default: ""
+      baseline:
+        type: string
+        default: ""
+      min-level:
+        type: string
+        default: "warning"
+      sarif-output:
+        type: string
+        default: "flowwarden.sarif"
+      fail-on-new:
+        type: boolean
+        default: true
+      fail-on-error:
+        type: boolean
+        default: false
+      attestation-glob:
+        type: string
+        default: ""
+    steps:
+      - checkout
+      - install:
+          version: << parameters.flowwarden-version >>
+      - scan:
+          path: << parameters.path >>
+          policy: << parameters.policy >>
+          baseline: << parameters.baseline >>
+          min-level: << parameters.min-level >>
+          sarif-output: << parameters.sarif-output >>
+          fail-on-new: << parameters.fail-on-new >>
+          fail-on-error: << parameters.fail-on-error >>
+      - store-artifacts:
+          sarif-output: << parameters.sarif-output >>
+          attestation-glob: << parameters.attestation-glob >>

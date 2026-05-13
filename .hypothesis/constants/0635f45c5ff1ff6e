@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/repair_providers.py
+# hypothesis_version: 6.148.7
+
+[', ', '-', '--base', '--body-file', '--description', '--destination', '--head', '--repo', '--repository', '--source', '--source-branch', '--target-branch', '--title', '<no output>', '<none>', 'BUILTIN_PROVIDERS', 'BitbucketProvider', 'GitHubProvider', 'GitLabProvider', 'ProviderFailedError', 'RepairProvider', 'bb', 'bitbucket', 'create', 'dry_run', 'empty_diff', 'gh', 'github', 'gitlab', 'glab', 'main', 'merge request', 'mr', 'pr', 'provider_for', 'pull request', 'register_provider', 'submit_via_provider']

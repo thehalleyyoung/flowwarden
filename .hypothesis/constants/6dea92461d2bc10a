@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/spec/__init__.py
+# hypothesis_version: 6.148.7
+
+['1.0.0', 'AXIS_TAXONOMY_SPEC', 'AxisSpec', 'AxisTaxonomySpec', 'BUNDLE_COMPAT_RULES', 'BUNDLE_WIRE_VERSIONS', 'DeprecationStatus', 'SCHEMA_BUNDLES', 'SPEC_VERSION', 'SPEC_WIRE_VERSION', 'budget', 'canonical_json_bytes', 'canonical_json_str', 'chunk_quality', 'chunking', 'cited_evidence', 'compat_rule', 'context_fit', 'cost_attribution', 'deprecated', 'diagnosis', 'embedding', 'embedding_collapse', 'freshness', 'groundedness', 'injection_resistance', 'is_canonical_bytes', 'load_schema', 'multimodal_grounding', 'preview', 'preview_contract', 'proto_path', 'raw_traces', 'red_team', 'removal_window', 'rename_window', 'retrieval', 'retriever_recall', 'safety', 'schema_path', 'score', 'score_ci_95', 'stability', 'stable', 'temporal', 'temporal_consistency', 'tool_orchestration', 'unattributable', 'validate_bundle', 'warning_contract', 'wire_version']

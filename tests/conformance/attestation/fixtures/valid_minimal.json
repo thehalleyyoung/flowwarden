@@ -1,0 +1,7 @@
+{
+  "schema": "cyclonedx-ai/1.0-flowwarden",
+  "run_id": "conformance-minimal-001",
+  "response_hash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "provenance_graph_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "signer": "did:key:flowwarden-test-minimal"
+}

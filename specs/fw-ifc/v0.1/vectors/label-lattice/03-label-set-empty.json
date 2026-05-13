@@ -1,0 +1,16 @@
+{
+  "expected": {
+    "canonical": [],
+    "canonical_json": "[]",
+    "digest_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "inputs": {
+    "python_repr": "LabelSet()"
+  },
+  "meta": {
+    "description": "The lattice bottom: an empty LabelSet encodes as [].",
+    "kind": "label-lattice",
+    "name": "03-label-set-empty",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/examples/03-cross-tenant-isolation.py
+# hypothesis_version: 6.148.7
+
+['FORBID', '__main__', 'acme', 'c-acme-7', 'cross_tenant_nodes', 'customer_lookup_acme', 'decisions', 'expected_sink', 'expected_violation', 'external', 'globex', 'globex doc 1', 'globex doc 2', 'graph', 'id', 'policy', 'query', 'raised', 'tenant=acme', 'title', 'vector_search_globex', 'violation_text']

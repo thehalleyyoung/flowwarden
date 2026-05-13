@@ -1,0 +1,16 @@
+From HEAD Mon Sep 17 00:00:00 2001
+From: Hypothesis 6.148.7 <no-reply@hypothesis.works>
+Date: Wed, 13 May 2026 03:31:05
+Subject: [PATCH] Hypothesis: add explicit examples
+
+---
+--- ./tests/test_sidechannel_fuzz.py
++++ ./tests/test_sidechannel_fuzz.py
+@@ -216,6 +216,7 @@
+ 
+ @_FUZZ_SETTINGS
+ @given(payload=_payload_strategy())
++@example(payload="</fw:span<fw:span>>").via("discovered failure")
+ def test_strip_markers_never_crashes_and_is_idempotent(payload: str) -> None:
+     once = strip_markers(payload)
+     twice = strip_markers(once)

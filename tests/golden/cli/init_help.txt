@@ -1,0 +1,16 @@
+usage: flowwarden init [-h] [--force] [--dry-run]
+                       [--template {minimal,standard,strict}]
+                       [directory]
+
+initialise a project with flowwarden starter files
+
+positional arguments:
+  directory             target directory (default: current directory)
+
+options:
+  -h, --help            show this help message and exit
+  --force               overwrite existing files
+  --dry-run             print what would be created without writing anything
+  --template {minimal,standard,strict}
+                        starter policy template: minimal (allow-all), standard
+                        (default), strict (attestation + redaction required)

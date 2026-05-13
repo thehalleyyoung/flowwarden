@@ -1,0 +1,22 @@
+{
+  "expected": {
+    "canonical": {
+      "attrs": [],
+      "level": "internal",
+      "name": "café",
+      "role": null
+    },
+    "canonical_json": "{\"attrs\":[],\"level\":\"internal\",\"name\":\"café\",\"role\":null}",
+    "digest_sha256": "90b82f0337840fee029ff5bc7fbd88b7059a2e4b844aa42b325e65baae8cef0f"
+  },
+  "inputs": {
+    "python_repr_nfc": "Label('café')",
+    "python_repr_nfd": "Label('cafe\\u0301')"
+  },
+  "meta": {
+    "description": "NFD-decomposed strings ('cafe\\u0301') normalise to NFC ('café') so they encode byte-identically. Bindings must apply NFC before encoding.",
+    "kind": "label-lattice",
+    "name": "05-unicode-nfc",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

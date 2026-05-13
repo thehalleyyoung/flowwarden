@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/probes.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.95, 1.0, 'Any', 'Any | None', 'BUILTIN_PROBES', 'BaseProbe', 'ChunkQualityProbe', 'ConfidenceInterval', 'ContextFitProbe', 'ProbeContext', 'RetrieverRecallProbe', '__abstractmethods__', 'axis_metrics', 'brier', 'chunk_id', 'chunk_ids', 'chunk_quality', 'citation_axis', 'code', 'context_fit', 'default_ci_95', 'details', 'doc_id', 'doc_ids', 'ece', 'embedding_collapse', 'evidence_id', 'gold_query', 'hi', 'injection_resistance', 'kind', 'level', 'lo', 'pairs', 'probe_query', 'qid', 'query', 'recall_axis', 'reliability', 'retriever_recall', 'score', 'skipped']

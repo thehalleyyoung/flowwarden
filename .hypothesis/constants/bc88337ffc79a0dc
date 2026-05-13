@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/embedding.py
+# hypothesis_version: 6.148.7
+
+[b'RAGEMB1\n', -1.0, 0.0, 1e-12, 1e-08, 1e-05, 0.5, 0.95, 1.0, 256, 512, 4096, 'AsymmetricEmbedder', 'BaseEmbedder', 'EnsembleEmbedder', 'LRUCachedEmbedder', 'No action needed.', 'PCAReducer', 'TfidfEmbedder', 'WhiteningTransform', '_', '_fitted', 'anisotropic', 'big', 'capacity must be > 0', 'collapsed', 'dim must be > 0', 'healthy', 'hits', 'keys', 'l2', 'meta', 'misses', 'out_dim must be > 0', 'rb', 'size', 'utf-8', 'vectors', 'wb']

@@ -1,0 +1,10 @@
+usage: flowwarden bench-attestation [-h] [--sizes SIZES]
+                                    [--write-results WRITE_RESULTS]
+                                    [--require-within-budget]
+
+options:
+  -h, --help            show this help message and exit
+  --sizes SIZES         comma-separated response payload byte sizes
+  --write-results WRITE_RESULTS
+  --require-within-budget
+                        exit 1 if any size exceeds 4% ratio

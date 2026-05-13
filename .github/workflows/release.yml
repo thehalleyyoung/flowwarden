@@ -1,0 +1,412 @@
+name: release
+
+# Step #18 of 100_STEPS.md: signed release artifacts.
+#
+# This workflow is the only path that produces a public flowwarden
+# release. It refuses to publish anything unless:
+#
+#   * the pushed tag is signed by a maintainer key committed under
+#     docs/maintainer-keys/ (verify-tag job),
+#   * every Python distribution + SBOM has a sigstore bundle attached
+#     (build-python job),
+#   * every release container image is keyless-signed and carries a
+#     SLSA build-provenance attestation (build-images job),
+#   * the SHA256SUMS manifest is itself sigstore-signed and the release
+#     notes embed the checksum table verbatim (publish-release job).
+#
+# End users only need `git`, `sigstore-python`, and `cosign` to verify
+# any subset of these — see docs/RELEASING.md for the user-facing
+# verification recipes.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing signed tag to (re-)release, e.g. v0.1.0'
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  # -----------------------------------------------------------------------
+  # 1. Verify the tag is signed by a committed maintainer key. Hard gate.
+  # -----------------------------------------------------------------------
+  verify-tag:
+    name: verify · git tag signature
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - name: Checkout (full history + tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Resolve tag
+        id: resolve
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${{ inputs.tag }}"
+          else
+            tag="${GITHUB_REF#refs/tags/}"
+          fi
+          if ! git rev-parse --verify "${tag}^{tag}" >/dev/null 2>&1; then
+            echo "release: ${tag} is not an annotated tag" >&2
+            exit 1
+          fi
+          sha="$(git rev-list -n1 "${tag}")"
+          echo "tag=${tag}" >>"${GITHUB_OUTPUT}"
+          echo "sha=${sha}" >>"${GITHUB_OUTPUT}"
+
+      - name: Install gnupg (used by verify_tag.sh OpenPGP path)
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends gnupg
+
+      - name: Verify maintainer signature
+        env:
+          FW_KEY_DIR: docs/maintainer-keys
+        run: scripts/release/verify_tag.sh "${{ steps.resolve.outputs.tag }}"
+
+  # -----------------------------------------------------------------------
+  # 2. Performance gate: p99 runtime overhead must be < 8 ms before
+  #    any release artifacts are built. This grounds the README target
+  #    and updates the canonical benchmarks/sidechannel-overhead/last.csv.
+  # -----------------------------------------------------------------------
+  bench-overhead-gate:
+    name: gate · sidechannel overhead p99 < 8 ms
+    needs: verify-tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify-tag.outputs.tag }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install flowwarden
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run sidechannel overhead bench (gate on budget)
+        run: |
+          flowwarden bench-overhead \
+            --iters 5000 \
+            --budget-ms 8.0 \
+            --fail-over-budget \
+            --write-results bench-overhead-release.json \
+            --csv benchmarks/sidechannel-overhead/last.csv
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-overhead-${{ needs.verify-tag.outputs.tag }}
+          path: |
+            bench-overhead-release.json
+            benchmarks/sidechannel-overhead/last.csv
+
+  # -----------------------------------------------------------------------
+  # 3. Build + sign Python distributions and the Python SBOM with sigstore.
+  #    Exposes SHA-256 hashes for downstream SLSA Level 3 provenance (job 3b).
+  # -----------------------------------------------------------------------
+  build-python:
+    name: build · sign · python wheel + sdist + SBOM
+    needs: [verify-tag, bench-overhead-gate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # required for sigstore keyless OIDC signing
+    # Expose artifact hashes for the SLSA Level 3 provenance generator.
+    outputs:
+      hashes: ${{ steps.hash.outputs.hashes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify-tag.outputs.tag }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install build tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install build 'cyclonedx-bom>=4.4'
+
+      - name: Build wheel + sdist
+        run: |
+          python -m build
+          ls -la dist/
+
+      - name: Generate base64-encoded SHA-256 hashes for SLSA provenance
+        id: hash
+        run: |
+          set -euo pipefail
+          # sha256sum prints "<hex>  <path>" lines; base64-encode the whole
+          # manifest so the SLSA generator can reconstruct it unambiguously.
+          hashes=$(find dist -maxdepth 1 \( -name '*.whl' -o -name '*.tar.gz' \) \
+                   | sort | xargs sha256sum | base64 -w0)
+          echo "hashes=${hashes}" >>"${GITHUB_OUTPUT}"
+
+      - name: Smoke-install wheel into clean venv
+        run: |
+          python -m venv /tmp/fw-venv
+          /tmp/fw-venv/bin/pip install --upgrade pip
+          /tmp/fw-venv/bin/pip install dist/*.whl
+          /tmp/fw-venv/bin/flowwarden --help
+
+      - name: Generate Python SBOM
+        run: |
+          pip install -e ".[dev]"
+          scripts/sbom/python_sbom.sh
+
+      - name: Sign Python artifacts with sigstore
+        uses: sigstore/gh-action-sigstore-python@v3.0.0
+        with:
+          inputs: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/sbom/flowwarden-python.cdx.json
+
+      - name: List signed artifacts
+        run: ls -la dist/ dist/sbom/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-${{ needs.verify-tag.outputs.tag }}
+          path: |
+            dist/*.whl
+            dist/*.whl.sigstore
+            dist/*.tar.gz
+            dist/*.tar.gz.sigstore
+            dist/sbom/flowwarden-python.cdx.json
+            dist/sbom/flowwarden-python.cdx.json.sigstore
+
+  # -----------------------------------------------------------------------
+  # 3b. SLSA Level 3 build-provenance for the Python wheel + sdist.
+  #     The provenance is generated by slsa-framework/slsa-github-generator,
+  #     which runs in an isolated environment (separate runner + OIDC token).
+  #     That isolation is the key SLSA L3 property: the entity that builds
+  #     the artifacts and the entity that signs the provenance are separated.
+  # -----------------------------------------------------------------------
+  slsa-python:
+    name: slsa · python provenance (level 3)
+    needs: [verify-tag, build-python]
+    permissions:
+      actions: read
+      id-token: write
+      contents: write
+    uses: ./.github/workflows/slsa-provenance.yml
+    with:
+      base64-subjects: ${{ needs.build-python.outputs.hashes }}
+      upload-tag-name: ${{ needs.verify-tag.outputs.tag }}
+
+  # -----------------------------------------------------------------------
+  # 4. Build, push, sign, and SLSA-attest the three release container images.
+  # -----------------------------------------------------------------------
+  build-images:
+    name: build · sign · image · ${{ matrix.image }}
+    needs: [verify-tag, bench-overhead-gate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write   # push to GHCR
+      id-token: write   # cosign keyless OIDC
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: flowwarden-proxy
+            dockerfile: docker/proxy/Dockerfile
+          - image: flowwarden-bench
+            dockerfile: docker/bench/Dockerfile
+          - image: fw-ifc-conformance
+            dockerfile: docker/conformance/Dockerfile
+    outputs:
+      proxy_digest: ${{ steps.export.outputs.proxy_digest }}
+      bench_digest: ${{ steps.export.outputs.bench_digest }}
+      conformance_digest: ${{ steps.export.outputs.conformance_digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify-tag.outputs.tag }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image refs
+        id: refs
+        run: |
+          owner_lc="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
+          ref="ghcr.io/${owner_lc}/${{ matrix.image }}"
+          echo "ref=${ref}" >>"${GITHUB_OUTPUT}"
+          echo "tag_ref=${ref}:${{ needs.verify-tag.outputs.tag }}" >>"${GITHUB_OUTPUT}"
+          echo "latest_ref=${ref}:latest" >>"${GITHUB_OUTPUT}"
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: |
+            ${{ steps.refs.outputs.tag_ref }}
+            ${{ steps.refs.outputs.latest_ref }}
+          provenance: true
+          sbom: true
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign image by digest with cosign (keyless OIDC)
+        env:
+          COSIGN_EXPERIMENTAL: "1"
+        run: |
+          cosign sign --yes "${{ steps.refs.outputs.ref }}@${{ steps.build.outputs.digest }}"
+
+      - name: Generate SLSA build provenance attestation
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ steps.refs.outputs.ref }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+      - name: Export digest for downstream job
+        id: export
+        run: |
+          line="${{ steps.refs.outputs.tag_ref }}@${{ steps.build.outputs.digest }}"
+          mkdir -p _digests
+          echo "${line}" >"_digests/${{ matrix.image }}.txt"
+          # Per-image GH Action output for the publish job.
+          case "${{ matrix.image }}" in
+            flowwarden-proxy)     echo "proxy_digest=${line}"        >>"${GITHUB_OUTPUT}" ;;
+            flowwarden-bench)     echo "bench_digest=${line}"        >>"${GITHUB_OUTPUT}" ;;
+            fw-ifc-conformance)   echo "conformance_digest=${line}"  >>"${GITHUB_OUTPUT}" ;;
+          esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-digest-${{ matrix.image }}
+          path: _digests/${{ matrix.image }}.txt
+
+  # -----------------------------------------------------------------------
+  # 5. Publish: assemble release dir, hash everything, sign SHA256SUMS,
+  #    render notes, attach to GitHub release.
+  # -----------------------------------------------------------------------
+  publish-release:
+    name: publish · github release with checksums + sigstore bundle
+    needs: [verify-tag, bench-overhead-gate, build-python, slsa-python, build-images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create the GitHub release
+      id-token: write   # sigstore keyless on SHA256SUMS
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify-tag.outputs.tag }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Download Python artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: python-${{ needs.verify-tag.outputs.tag }}
+          path: _release/python
+
+      - name: Download image digests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: image-digest-*
+          path: _release/images
+          merge-multiple: true
+
+      - name: Download SLSA Python provenance
+        uses: actions/download-artifact@v4
+        with:
+          # The slsa-github-generator uploads the provenance under the artifact
+          # name "multiple.intoto.jsonl" by default.
+          name: multiple.intoto.jsonl
+          path: _release/slsa
+        continue-on-error: false
+
+      - name: Flatten artifacts into dist/
+        run: |
+          set -euo pipefail
+          mkdir -p dist dist/sbom dist/slsa
+          # Python distributions and their .sigstore bundles
+          find _release/python -maxdepth 2 -type f \( -name '*.whl' -o -name '*.tar.gz' -o -name '*.sigstore' \) \
+            -not -path '*/sbom/*' -exec cp {} dist/ \;
+          # SBOM + bundle
+          find _release/python -path '*/sbom/*' -type f -exec cp {} dist/sbom/ \;
+          # SLSA Level 3 provenance
+          find _release/slsa -type f -name '*.intoto.jsonl' -exec cp {} dist/slsa/ \;
+          # IMAGE_DIGESTS manifest
+          cat _release/images/*.txt >dist/IMAGE_DIGESTS
+          ls -la dist/ dist/sbom/ dist/slsa/
+          cat dist/IMAGE_DIGESTS
+
+
+      - name: Compute SHA256SUMS
+        run: scripts/release/checksums.sh dist dist/SHA256SUMS
+
+      - name: Sign SHA256SUMS with sigstore
+        uses: sigstore/gh-action-sigstore-python@v3.0.0
+        with:
+          inputs: dist/SHA256SUMS
+
+      - name: Render release notes
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python scripts/release/release_notes.py \
+            --tag "${{ needs.verify-tag.outputs.tag }}" \
+            --dist-dir dist \
+            --out dist/RELEASE_NOTES.md
+          echo "── release notes ──"
+          cat dist/RELEASE_NOTES.md
+
+      - name: Final release directory listing
+        run: ls -la dist/ dist/sbom/ dist/slsa/
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.verify-tag.outputs.tag }}
+          name: flowwarden ${{ needs.verify-tag.outputs.tag }}
+          body_path: dist/RELEASE_NOTES.md
+          files: |
+            dist/*.whl
+            dist/*.whl.sigstore
+            dist/*.tar.gz
+            dist/*.tar.gz.sigstore
+            dist/sbom/*.cdx.json
+            dist/sbom/*.cdx.json.sigstore
+            dist/slsa/*.intoto.jsonl
+            dist/SHA256SUMS
+            dist/SHA256SUMS.sigstore
+            dist/IMAGE_DIGESTS
+          fail_on_unmatched_files: true
+          generate_release_notes: false

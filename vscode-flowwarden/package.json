@@ -1,0 +1,84 @@
+{
+  "name": "flowwarden-policy",
+  "displayName": "flowwarden Policy (.fw)",
+  "description": "VS Code extension for the flowwarden policy DSL: syntax highlighting, hover-docs, and lint-on-save via `flowwarden policy lint`.",
+  "version": "0.1.0",
+  "publisher": "flowwarden",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/flowwarden/flowwarden"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "keywords": [
+    "flowwarden",
+    "policy",
+    "taint",
+    "information-flow",
+    "llm",
+    "agent"
+  ],
+  "icon": "images/icon.png",
+  "activationEvents": [
+    "onLanguage:flowwarden-policy"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "flowwarden-policy",
+        "aliases": [
+          "flowwarden Policy",
+          "fw",
+          "flowwarden"
+        ],
+        "extensions": [
+          ".fw"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "flowwarden-policy",
+        "scopeName": "source.fw",
+        "path": "./syntaxes/flowwarden-policy.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "flowwarden Policy",
+      "properties": {
+        "flowwardenPolicy.lintOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run `flowwarden policy lint` automatically on every `.fw` file save and surface results as VS Code diagnostics."
+        },
+        "flowwardenPolicy.executablePath": {
+          "type": "string",
+          "default": "flowwarden",
+          "description": "Path to the `flowwarden` CLI executable. Defaults to searching `PATH`."
+        },
+        "flowwardenPolicy.lintArgs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Extra arguments appended to every `flowwarden policy lint` invocation (e.g. `[\"--strict\"]`)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "lint": "eslint extension.js",
+    "package": "vsce package",
+    "publish": "vsce publish"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.80.0"
+  }
+}

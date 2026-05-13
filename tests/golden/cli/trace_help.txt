@@ -1,0 +1,9 @@
+usage: flowwarden trace [-h] {show,diff} ...
+
+positional arguments:
+  {show,diff}
+    show       render a saved run-log
+    diff       compare provenance graphs from two run logs
+
+options:
+  -h, --help   show this help message and exit

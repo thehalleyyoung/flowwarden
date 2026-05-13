@@ -19,6 +19,22 @@ _LEVELS = {
     "secret": 4,
 }
 
+#: Total order of confidentiality levels, lowest to highest.
+LEVEL_ORDER: list[str] = ["public", "internal", "confidential", "restricted", "secret"]
+
+
+def level_rank(level: str) -> int:
+    """Return the integer rank for a level name (0 = least restrictive).
+
+    Raises ``ValueError`` for unknown level strings.
+    """
+    try:
+        return _LEVELS[level]
+    except KeyError:
+        raise ValueError(
+            f"Unknown level {level!r}; valid levels are {LEVEL_ORDER}"
+        ) from None
+
 
 @dataclass(frozen=True)
 class Label:
@@ -70,6 +86,37 @@ class Label:
     @property
     def level_value(self) -> int:
         return _LEVELS[self.level]
+
+    def level_lt(self, other: "Label") -> bool:
+        """Return True iff self is strictly less restrictive than other."""
+        return self.level_value < other.level_value
+
+    def level_le(self, other: "Label") -> bool:
+        """Return True iff self is at most as restrictive as other."""
+        return self.level_value <= other.level_value
+
+    def _sort_key(self) -> tuple[int, str, str, str]:
+        return (self.level_value, self.name, self.role or "", str(self.attrs))
+
+    def __lt__(self, other: object) -> bool:
+        if not isinstance(other, Label):
+            return NotImplemented  # type: ignore[return-value]
+        return self._sort_key() < other._sort_key()
+
+    def __le__(self, other: object) -> bool:
+        if not isinstance(other, Label):
+            return NotImplemented  # type: ignore[return-value]
+        return self._sort_key() <= other._sort_key()
+
+    def __gt__(self, other: object) -> bool:
+        if not isinstance(other, Label):
+            return NotImplemented  # type: ignore[return-value]
+        return self._sort_key() > other._sort_key()
+
+    def __ge__(self, other: object) -> bool:
+        if not isinstance(other, Label):
+            return NotImplemented  # type: ignore[return-value]
+        return self._sort_key() >= other._sort_key()
 
     def __str__(self) -> str:
         if self.attrs:
@@ -128,11 +175,26 @@ class Lattice:
     def flows_to(self, src: Label, dst: Label) -> bool:
         return src.level_value <= dst.level_value
 
+    def join(self, a: Label, b: Label) -> Label:
+        """Least upper bound of two labels (the more restrictive one)."""
+        return max([a, b], key=lambda l: (l.level_value, l.name, l.role or "", str(l.attrs)))
+
+    def meet(self, a: Label, b: Label) -> Label:
+        """Greatest lower bound of two labels (the less restrictive one)."""
+        return min([a, b], key=lambda l: (l.level_value, l.name, l.role or "", str(l.attrs)))
+
     def least_upper_bound(self, labels: Iterable[Label]) -> Label | None:
         labels = list(labels)
         if not labels:
             return None
         return max(labels, key=lambda l: (l.level_value, l.name))
+
+    def greatest_lower_bound(self, labels: Iterable[Label]) -> Label | None:
+        """Return the label with the lowest level_value (greatest lower bound)."""
+        lst = list(labels)
+        if not lst:
+            return None
+        return min(lst, key=lambda l: (l.level_value, l.name))
 
     def __contains__(self, name: object) -> bool:
         """Convenience: name-in-lattice checks for a registered label name."""

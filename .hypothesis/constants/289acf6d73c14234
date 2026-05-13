@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/examples/04-summariser-label-propagation.py
+# hypothesis_version: 6.148.7
+
+['__main__', 'audit@example.com', 'body', 'c-7', 'confidential', 'decisions', 'expected_sink', 'expected_violation', 'external', 'graph', 'id', 'pii', 'policy', 'raised', 'send_email', 'send_email blocked:', 'summariser', 'summariser_nodes', 'summariser_succeeded', 'summary:', 'title', 'to', 'violation_text']

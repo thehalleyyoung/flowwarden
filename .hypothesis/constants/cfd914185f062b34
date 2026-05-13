@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/examples/08-crewai-pii-guard.py
+# hypothesis_version: 6.148.7
+
+['08-crewai-pii-guard', '__main__', 'audit@example.com', 'body', 'body_len', 'c-42', 'confidential', 'decisions', 'expected_sink', 'expected_violation', 'external', 'graph', 'id', 'lookup_customer', 'pii', 'policy', 'raised', 'send_email', 'sent', 'title', 'to', 'violation_text']

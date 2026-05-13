@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/evaluation.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.35, 0.6, 1.0, 20.0, 1500, '## Aggregate metrics', '## Per-query', '.,!?;:()\'"', 'EvalReport', 'LabeledQuery', 'OPENAI_API_KEY', 'QueryEvalResult', 'auto', 'average_precision', 'best_grade', 'chunk', 'chunk_id', 'content', 'data', 'doc', 'evaluate', 'gpt-4o-mini', 'grade', 'graded', 'granularity', 'hit_rate@k', 'hit_rate_at_k', 'judge_pipeline', 'judge_recall', 'judge_relevance', 'k', 'k must be > 0', 'load_gold_set', 'map', 'mean_grade', 'metadata', 'metrics', 'mrr', 'n_queries', 'ndcg_at_k', 'per_query', 'precision@k', 'precision_at_k', 'queries', 'query', 'recall@k', 'recall_at_k', 'reciprocal_rank', 'relevant_chunk_ids', 'relevant_doc_ids', 'role', 'score', 'user', 'utf-8', '…']

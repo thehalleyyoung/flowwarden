@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/scripts/publish_scorecard.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.995, 65536, '%Y-%m-%dT%H:%M:%SZ', '*.scorecard.json', '--corpus', '--csv', '--key-file', '--no-sign', '--quarter', '1', 'Claude-3-class', 'FAIL', 'GPT-4-class', 'Llama-70B-class', 'No scorecards found.', 'OK  ', '__main__', 'all_pass', 'benchmarks', 'check', 'cmd', 'corpus.jsonl', 'corpus_sha256', 'drop_rate', 'dropped', 'flowwarden_version', 'generated_at', 'label_recall_hits', 'label_recall_rate', 'last.csv', 'leaderboard.json', 'model_class', 'n', 'passes_v01_target', 'per_class', 'preservation_rate', 'preserved', 'publish', 'quarter', 'rb', 'recoverable', 'recovery_rate', 'rows', 'schema_version', 'scorecards', 'sha256:', 'sha256:unknown', 'signature_chain', 'signer', 'store_true', 'task', 'total_recovery_rate', 'utf-8', 'verify-all']

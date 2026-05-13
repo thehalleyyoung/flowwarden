@@ -1,0 +1,31 @@
+# EU AI Act — Prohibited AI Practices: Manipulation (Art. 5)
+#
+# AI systems that employ subliminal techniques, dark patterns, or
+# exploitative tactics to distort behaviour are categorically banned
+# under Article 5(1)(a)–(b). Outputs carrying these labels must not
+# reach any user-facing or decision sink.
+
+# Subliminal / below-threshold persuasion techniques (Art. 5(1)(a)).
+forbid label(subliminal_technique)  flow_to sink(user_response).
+forbid label(subliminal_technique)  flow_to tool(chat_response_send).
+forbid label(subliminal_technique)  flow_to tool(public_publish).
+forbid label(subliminal_technique)  flow_to sink(external).
+
+# Deceptive framing / dark-pattern outputs (Art. 5(1)(a)).
+forbid label(dark_pattern)          flow_to sink(user_response).
+forbid label(dark_pattern)          flow_to tool(chat_response_send).
+forbid label(dark_pattern)          flow_to tool(public_publish).
+forbid label(dark_pattern)          flow_to sink(external).
+
+# Exploitation of vulnerability (age, disability, social situation) (Art. 5(1)(b)).
+forbid label(vulnerability_exploit) flow_to sink(user_response).
+forbid label(vulnerability_exploit) flow_to tool(chat_response_send).
+forbid label(vulnerability_exploit) flow_to tool(targeted_ad).
+forbid label(vulnerability_exploit) flow_to tool(automated_decision).
+forbid label(vulnerability_exploit) flow_to sink(external).
+
+# Emotion manipulation outputs must not reach targeted messaging tools.
+forbid label(emotion_manipulation)  flow_to tool(chat_response_send).
+forbid label(emotion_manipulation)  flow_to tool(targeted_ad).
+forbid label(emotion_manipulation)  flow_to sink(user_response).
+forbid label(emotion_manipulation)  flow_to sink(external).

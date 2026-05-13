@@ -1,0 +1,15 @@
+usage: flowwarden log anchor [-h] --log LOG [--log-id LOG_ID]
+                             [--tenant TENANT] [--key KEY] --receipt RECEIPT
+                             attestation
+
+positional arguments:
+  attestation
+
+options:
+  -h, --help         show this help message and exit
+  --log LOG          path to the JSONL log file (created if missing)
+  --log-id LOG_ID    logical log identifier (default: file stem)
+  --tenant TENANT    if set, anchor into this tenant's log inside the
+                     directory passed to --log (multi-tenant registry)
+  --key KEY          path to an Ed25519 keyfile to sign the STH with
+  --receipt RECEIPT  output path for the AttestationReceipt JSON

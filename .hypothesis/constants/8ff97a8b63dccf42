@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/ci/sarif.py
+# hypothesis_version: 6.148.7
+
+[',', 'SARIF_LEVELS', 'absent_count', 'artifactLocation', 'baselineState', 'baseline_total', 'by_level', 'by_rule', 'count', 'entries', 'error', 'extract_baseline', 'fingerprint', 'fingerprint_result', 'flowwarden', 'flowwardenBaseline', 'flowwardenV1', 'iter_results', 'labels', 'level', 'locations', 'message', 'new', 'new_count', 'note', 'partialFingerprints', 'physicalLocation', 'properties', 'results', 'ruleId', 'runs', 'schema', 'severity_filter', 'sink_arg', 'sink_tool', 'source_tool', 'summarise', 'text', 'tool', 'total', 'unchanged', 'unchanged_count', 'uri', 'utf-8', 'version', 'warning', '|']

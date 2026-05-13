@@ -1,0 +1,376 @@
+# OpenTelemetry Semantic Conventions — agent-flow-trace
+#
+# Draft specification for submission to the OTel Semantic Conventions
+# working group (https://github.com/open-telemetry/semantic-conventions).
+#
+# This file follows the semconv YAML schema used by the OTel project.
+# Attribute types: string, int, double, boolean, string[], int[], double[], boolean[]
+# Stability levels: experimental, stable, deprecated
+#
+# Convention version: 0.1.0
+# Python reference implementation: flowwarden/otel.py
+
+groups:
+  # -------------------------------------------------------------------------
+  - id: trace.flowwarden.run
+    type: span
+    prefix: flowwarden
+    brief: >
+      Attributes describing a top-level guarded agent run
+      (span name: flowwarden.agent.run).
+    attributes:
+      - id: run.id
+        type: string
+        stability: experimental
+        brief: Unique run identifier.
+        examples: ["run-ab12cd34ef56"]
+        requirement_level: required
+
+      - id: run.status
+        type:
+          members:
+            - id: ok
+              value: ok
+              brief: Run completed without any flow violations.
+            - id: violated
+              value: violated
+              brief: One or more flow violations were raised.
+            - id: error
+              value: error
+              brief: Run aborted due to an unexpected error.
+        stability: experimental
+        brief: Outcome of the run.
+        requirement_level: recommended
+
+      - id: graph.hash
+        type: string
+        stability: experimental
+        brief: >
+          sha256:<hex> content-address of the serialised provenance graph
+          at run end.
+        examples: ["sha256:e3b0c44298fc1c149afb"]
+        requirement_level: recommended
+
+      - id: semconv.version
+        type: string
+        stability: experimental
+        brief: Version of the flowwarden OTel semantic conventions in use.
+        examples: ["0.1.0"]
+        requirement_level: recommended
+
+  # -------------------------------------------------------------------------
+  - id: trace.flowwarden.tool
+    type: span
+    prefix: flowwarden
+    brief: >
+      Attributes describing a single @tool-decorated function invocation
+      (span name: flowwarden.tool.call).
+    attributes:
+      - id: step
+        type: int
+        stability: experimental
+        brief: Monotonic step counter within the current run.
+        requirement_level: recommended
+
+      - id: tool.name
+        type: string
+        stability: experimental
+        brief: Name of the @tool-decorated callable.
+        examples: ["lookup_customer", "send_email"]
+        requirement_level: required
+
+      - id: tool.labels_in
+        type: string
+        stability: experimental
+        brief: >
+          JSON-serialised array of input label specs
+          (e.g. '["pii", "internal"]').
+        requirement_level: recommended
+
+      - id: tool.labels_out
+        type: string
+        stability: experimental
+        brief: JSON-serialised array of output label specs.
+        requirement_level: recommended
+
+      - id: tool.policy_decision
+        type:
+          members:
+            - id: allow
+              value: allow
+              brief: The policy permitted the flow.
+            - id: forbid
+              value: forbid
+              brief: The policy forbade the flow.
+        stability: experimental
+        brief: Policy decision at the tool's sink.
+        requirement_level: recommended
+
+      - id: tool.error_type
+        type: string
+        stability: experimental
+        brief: Exception class name if the tool raised (omitted on success).
+        examples: ["ValueError", "PermissionError"]
+        requirement_level: opt_in
+
+  # -------------------------------------------------------------------------
+  - id: trace.flowwarden.llm
+    type: span
+    prefix: flowwarden
+    brief: >
+      Attributes describing a call to an LLM back-end
+      (span name: flowwarden.llm.call).
+    attributes:
+      - id: llm.model
+        type: string
+        stability: experimental
+        brief: Model identifier as reported by the back-end.
+        examples: ["gpt-4o-2026-03", "claude-3-7-sonnet-20250219"]
+        requirement_level: required
+
+      - id: llm.labels_in
+        type: string
+        stability: experimental
+        brief: JSON-serialised array of label specs on tokens sent.
+        requirement_level: recommended
+
+      - id: llm.labels_out
+        type: string
+        stability: experimental
+        brief: JSON-serialised array of label specs on tokens received.
+        requirement_level: recommended
+
+      - id: llm.markers_in
+        type: string
+        stability: experimental
+        brief: JSON array of <fw:span> marker IDs found in the prompt.
+        examples: ['["span-1", "span-2"]']
+        requirement_level: opt_in
+
+      - id: llm.markers_out
+        type: string
+        stability: experimental
+        brief: JSON array of <fw:span> marker IDs found in the response.
+        requirement_level: opt_in
+
+      - id: llm.error_type
+        type: string
+        stability: experimental
+        brief: Exception class name if the LLM call failed.
+        requirement_level: opt_in
+
+  # -------------------------------------------------------------------------
+  - id: trace.flowwarden.policy
+    type: span
+    prefix: flowwarden
+    brief: >
+      Attributes describing a policy evaluation pass
+      (span name: flowwarden.policy.evaluate).
+    attributes:
+      - id: policy.content_uri
+        type: string
+        stability: experimental
+        brief: policy.fw@sha256:<hex> content-address of the active policy.
+        examples: ["policy.fw@sha256:abc123"]
+        requirement_level: recommended
+
+      - id: policy.decision
+        type:
+          members:
+            - id: allow
+              value: allow
+            - id: forbid
+              value: forbid
+        stability: experimental
+        brief: Policy evaluation outcome.
+        requirement_level: required
+
+      - id: policy.rule_id
+        type: string
+        stability: experimental
+        brief: >
+          Stable identifier for the fired rule.
+          Prefer this over raw rule text to avoid cardinality explosion.
+        examples: ["forbid.pii_to_email", "allow.internal_summarise"]
+        requirement_level: recommended
+
+      - id: policy.rule_line
+        type: int
+        stability: experimental
+        brief: >
+          Source-file line number of the fired rule.
+          High-cardinality — use on spans and events only, not metrics.
+        requirement_level: opt_in
+
+      - id: policy.evaluation_ms
+        type: double
+        stability: experimental
+        brief: Wall-clock time of the policy evaluation in milliseconds.
+        requirement_level: opt_in
+
+  # -------------------------------------------------------------------------
+  - id: trace.flowwarden.label
+    type: attribute_group
+    prefix: flowwarden
+    brief: Label-related attributes used on spans and events.
+    attributes:
+      - id: label.name
+        type: string
+        stability: experimental
+        brief: Label name, e.g. "pii" or "secret".
+        examples: ["pii", "secret", "external"]
+        requirement_level: recommended
+
+      - id: label.level
+        type:
+          members:
+            - id: public
+              value: public
+            - id: internal
+              value: internal
+            - id: confidential
+              value: confidential
+            - id: restricted
+              value: restricted
+            - id: secret
+              value: secret
+        stability: experimental
+        brief: Label confidentiality level.
+        requirement_level: recommended
+
+  # -------------------------------------------------------------------------
+  - id: trace.flowwarden.provenance
+    type: attribute_group
+    prefix: flowwarden
+    brief: Provenance-graph attributes.
+    attributes:
+      - id: provenance.node_id
+        type: string
+        stability: experimental
+        brief: >
+          Provenance graph node identifier.
+          High-cardinality — spans only, never metrics.
+        requirement_level: opt_in
+
+      - id: provenance.bytes_via_marker
+        type: int
+        stability: experimental
+        brief: Output bytes whose labels came from a parsed <fw:span> marker.
+        requirement_level: opt_in
+
+      - id: provenance.bytes_via_fallback
+        type: int
+        stability: experimental
+        brief: Output bytes whose labels came from embedding-fallback.
+        requirement_level: opt_in
+
+      - id: provenance.bytes_unknown
+        type: int
+        stability: experimental
+        brief: Output bytes with unknown label provenance.
+        requirement_level: opt_in
+
+      - id: coverage.confidence_lower_bound
+        type: double
+        stability: experimental
+        brief: 90%-confidence lower bound on label-coverage ratio in [0, 1].
+        requirement_level: opt_in
+
+  # -------------------------------------------------------------------------
+  - id: trace.flowwarden.attest
+    type: attribute_group
+    prefix: flowwarden
+    brief: Attestation and verification attributes.
+    attributes:
+      - id: attestation.id
+        type: string
+        stability: experimental
+        brief: SHA-256 content-address of the attestation bundle.
+        requirement_level: opt_in
+
+      - id: attestation.result
+        type:
+          members:
+            - id: ok
+              value: ok
+            - id: error
+              value: error
+        stability: experimental
+        brief: Outcome of attestation generation.
+        requirement_level: recommended
+
+      - id: verify.result
+        type:
+          members:
+            - id: valid
+              value: valid
+            - id: invalid
+              value: invalid
+            - id: error
+              value: error
+        stability: experimental
+        brief: Outcome of offline verification.
+        requirement_level: recommended
+
+      - id: verify.duration_ms
+        type: double
+        stability: experimental
+        brief: Wall-clock time of the offline verification pass in milliseconds.
+        requirement_level: opt_in
+
+# -------------------------------------------------------------------------
+# Metrics
+# -------------------------------------------------------------------------
+metrics:
+  - id: metric.flowwarden.tool.calls
+    type: metric
+    metric_name: flowwarden.tool.calls
+    brief: Number of @tool invocations.
+    instrument: counter
+    unit: "{call}"
+    stability: experimental
+    attributes:
+      - ref: flowwarden.tool.name
+        requirement_level: required
+      - ref: flowwarden.tool.policy_decision
+        requirement_level: recommended
+
+  - id: metric.flowwarden.policy.decisions
+    type: metric
+    metric_name: flowwarden.policy.decisions
+    brief: Number of policy evaluation decisions.
+    instrument: counter
+    unit: "{decision}"
+    stability: experimental
+    attributes:
+      - ref: flowwarden.policy.decision
+        requirement_level: required
+
+  - id: metric.flowwarden.runtime.overhead
+    type: metric
+    metric_name: flowwarden.runtime.overhead
+    brief: >
+      Per-call runtime overhead added by flowwarden middleware.
+      Does not include LLM latency.
+    instrument: histogram
+    unit: ms
+    stability: experimental
+    attributes: []
+
+  - id: metric.flowwarden.label.coverage_ratio
+    type: metric
+    metric_name: flowwarden.label.coverage_ratio
+    brief: Fraction of output bytes whose label provenance is known (0–1).
+    instrument: gauge
+    unit: "1"
+    stability: experimental
+    attributes: []
+
+  - id: metric.flowwarden.provenance.node_count
+    type: metric
+    metric_name: flowwarden.provenance.node_count
+    brief: Number of nodes in the active provenance graph.
+    instrument: updowncounter
+    unit: "{node}"
+    stability: experimental
+    attributes: []

@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/comet_sigma/cli_l2_decisions.py
+# hypothesis_version: 6.148.7
+
+['-', '--format', '--ignore-flag', '--runlog', '--stdin', 'cmd_l2_decisions', 'decisions', 'drift_w1s', 'drift_w60s', 'event_count', 'feature_vector', 'fire_rate_w10s', 'fire_rate_w1s', 'fire_rate_w60s', 'json', 'observations', 'policy_rule_outcomes', 'rule', 'rule_outcomes', 'rules', 'runlog', 'source', 'stdin', 'store_true', 'table', 'timestamp', 'ts', 'utf-8']

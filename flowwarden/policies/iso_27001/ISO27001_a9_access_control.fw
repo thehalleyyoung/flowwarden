@@ -1,0 +1,26 @@
+# ISO/IEC 27001:2022 — Annex A Control 5.15 / 8.2: Access Control
+# (formerly A.9 in the 2013 edition; both editions are covered)
+#
+# Evidence mappings for ISO 27001 access-control requirements that
+# flowwarden can observe and attest in an AI agent toolchain.  These
+# rules support Annex A controls 5.15 (access control policy) and
+# 8.2 (privileged access management) as AI-observable evidence.
+
+# Privileged operations require a recorded access_check.
+require access_check               before tool(admin_action).
+require access_check               before tool(database_write).
+require access_check               before tool(config_write).
+
+# Sensitive data may not flow to non-authorised destinations.
+forbid label(secret)               flow_to sink(external).
+forbid label(credential)           flow_to sink(external).
+forbid label(confidential)         flow_to sink(external).
+
+# Internal access-control metadata must not be exposed to untrusted tools.
+forbid label(access_control_data)  flow_to llm_call(*).
+forbid label(access_control_data)  flow_to sink(external).
+
+# Sensitive data may not flow to LLM context (where it could be
+# inadvertently disclosed in model output).
+forbid label(secret)               flow_to llm_call(*).
+forbid label(credential)           flow_to llm_call(*).

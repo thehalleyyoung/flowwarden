@@ -557,6 +557,232 @@ class EnsembleBackend:
         return tuple(out)
 
 
+# ---------------------------------------------------------------------------
+# OpenAI embedding backend
+# ---------------------------------------------------------------------------
+
+# Known model → dimension table (add more as OpenAI releases them).
+_OPENAI_KNOWN_DIMS: dict[str, int] = {
+    "text-embedding-3-small": 1536,
+    "text-embedding-3-large": 3072,
+    "text-embedding-ada-002": 1536,
+}
+
+# Calibrated default threshold for OpenAI text-embedding-3-small.
+OPENAI_DEFAULT_THRESHOLD = 0.78
+
+
+class OpenAIEmbeddingBackend:
+    """Embedding backend backed by the OpenAI Embeddings API.
+
+    ``client`` must expose a ``.embeddings.create(model=..., input=...)``
+    interface compatible with ``openai.OpenAI().embeddings``.  The
+    constructor accepts a pre-built client so tests can inject a fake
+    without installing the real SDK.
+
+    When ``client`` is *None*, the constructor attempts a lazy import
+    of ``openai`` and creates ``openai.OpenAI()`` on first ``embed()``
+    call.  All real network calls therefore stay behind the optional dep.
+    """
+
+    name: str = "openai"
+
+    def __init__(
+        self,
+        *,
+        model: str = "text-embedding-3-small",
+        client: object | None = None,
+        dim: int | None = None,
+        default_threshold: float = OPENAI_DEFAULT_THRESHOLD,
+    ) -> None:
+        if default_threshold <= 0.0 or default_threshold >= 1.0:
+            raise ValueError(
+                f"default_threshold must be in (0, 1), got {default_threshold!r}"
+            )
+        if dim is not None and dim <= 0:
+            raise ValueError(f"dim must be positive, got {dim!r}")
+        if dim is None:
+            if model in _OPENAI_KNOWN_DIMS:
+                dim = _OPENAI_KNOWN_DIMS[model]
+            else:
+                raise ValueError(
+                    f"unknown OpenAI model {model!r} — pass dim= explicitly "
+                    f"or use one of: {sorted(_OPENAI_KNOWN_DIMS)}"
+                )
+        self._model = model
+        self._client = client
+        self.dim: int = dim
+        self.default_threshold: float = default_threshold
+        self._cache: dict[str, tuple[float, ...]] = {}
+
+    def _get_client(self) -> object:
+        if self._client is not None:
+            return self._client
+        try:
+            import openai  # type: ignore[import]
+        except ImportError as exc:
+            raise ImportError(
+                "openai package is required for OpenAIEmbeddingBackend; "
+                "install it with: pip install openai"
+            ) from exc
+        self._client = openai.OpenAI()
+        return self._client
+
+    def embed(self, text: str) -> tuple[float, ...]:
+        if not text:
+            return tuple([0.0] * self.dim)
+        if text in self._cache:
+            return self._cache[text]
+        client = self._get_client()
+        try:
+            resp = client.embeddings.create(model=self._model, input=text)
+        except Exception as exc:
+            raise RuntimeError(f"OpenAI embeddings.create failed: {exc}") from exc
+        raw: list[float] = resp.data[0].embedding
+        if len(raw) != self.dim:
+            raise RuntimeError(
+                f"OpenAI returned vector of length {len(raw)} but "
+                f"declared dim={self.dim}"
+            )
+        norm = math.sqrt(sum(x * x for x in raw))
+        if norm > 0.0:
+            inv = 1.0 / norm
+            vec = tuple(x * inv for x in raw)
+        else:
+            vec = tuple(raw)
+        self._cache[text] = vec
+        return vec
+
+
+# ---------------------------------------------------------------------------
+# Sentence-Transformers backend
+# ---------------------------------------------------------------------------
+
+# Known HuggingFace model → dimension table.
+_ST_KNOWN_DIMS: dict[str, int] = {
+    "sentence-transformers/all-MiniLM-L6-v2": 384,
+    "sentence-transformers/all-MiniLM-L12-v2": 384,
+    "sentence-transformers/all-mpnet-base-v2": 768,
+    "BAAI/bge-small-en-v1.5": 384,
+    "BAAI/bge-base-en-v1.5": 768,
+    "BAAI/bge-large-en-v1.5": 1024,
+    "thenlper/gte-small": 384,
+    "thenlper/gte-base": 768,
+    "thenlper/gte-large": 1024,
+}
+
+ST_DEFAULT_THRESHOLD = 0.78
+
+
+class SentenceTransformerBackend:
+    """Embedding backend backed by sentence-transformers.
+
+    ``model_obj`` must implement ``encode([text], normalize_embeddings=True)``
+    as per the ``sentence_transformers.SentenceTransformer`` API.  Inject
+    a fake for offline tests; pass ``None`` (default) to lazy-load the
+    real package.
+    """
+
+    name: str = "sentence-transformers"
+
+    def __init__(
+        self,
+        *,
+        model: str = "sentence-transformers/all-MiniLM-L6-v2",
+        model_obj: object | None = None,
+        dim: int | None = None,
+        default_threshold: float = ST_DEFAULT_THRESHOLD,
+    ) -> None:
+        self._model_name = model
+        self._model_obj = model_obj
+        # Resolve dim: explicit > infer from model_obj > known table.
+        if dim is not None:
+            self.dim: int = dim
+        elif model_obj is not None and hasattr(model_obj, "get_sentence_embedding_dimension"):
+            self.dim = model_obj.get_sentence_embedding_dimension()
+        elif model in _ST_KNOWN_DIMS:
+            self.dim = _ST_KNOWN_DIMS[model]
+        else:
+            # Will be resolved lazily on first embed when model_obj is loaded.
+            self.dim = 0
+        self.default_threshold: float = default_threshold
+        self._cache: dict[str, tuple[float, ...]] = {}
+
+    def _get_model(self) -> object:
+        if self._model_obj is not None:
+            return self._model_obj
+        try:
+            from sentence_transformers import SentenceTransformer  # type: ignore[import]
+        except ImportError as exc:
+            raise ImportError(
+                "sentence_transformers package is required; "
+                "install it with: pip install sentence-transformers"
+            ) from exc
+        self._model_obj = SentenceTransformer(self._model_name)
+        if self.dim == 0 and hasattr(self._model_obj, "get_sentence_embedding_dimension"):
+            self.dim = self._model_obj.get_sentence_embedding_dimension()
+        return self._model_obj
+
+    def embed(self, text: str) -> tuple[float, ...]:
+        if not text:
+            return tuple([0.0] * max(self.dim, 1))
+        if text in self._cache:
+            return self._cache[text]
+        model = self._get_model()
+        # Attempt to pass normalize_embeddings; older versions don't support it.
+        try:
+            raw_list = model.encode([text], normalize_embeddings=True)
+        except TypeError:
+            raw_list = model.encode([text])
+        raw: list[float] = list(raw_list[0])
+        if self.dim and len(raw) != self.dim:
+            raise RuntimeError(
+                f"SentenceTransformer returned vector of length {len(raw)} but "
+                f"declared dim={self.dim}"
+            )
+        if not self.dim:
+            self.dim = len(raw)
+        # Ensure unit-norm (re-normalise in case the model didn't).
+        norm = math.sqrt(sum(x * x for x in raw))
+        if norm > 0.0:
+            inv = 1.0 / norm
+            vec = tuple(x * inv for x in raw)
+        else:
+            vec = tuple(raw)
+        self._cache[text] = vec
+        return vec
+
+
+# ---------------------------------------------------------------------------
+# make_backend factory
+# ---------------------------------------------------------------------------
+
+
+def make_backend(kind: str, **kwargs: object) -> EmbeddingBackend:
+    """Construct an embedding backend by name.
+
+    ``kind`` must be one of:
+
+    * ``"hashed-ngram"`` — :class:`HashedNGramBackend` (default, no deps)
+    * ``"openai"`` — :class:`OpenAIEmbeddingBackend` (requires ``dim``
+      and optionally ``client``, ``model``, ``default_threshold``)
+    * ``"sentence-transformers"`` — :class:`SentenceTransformerBackend`
+      (optionally ``model``, ``model_obj``, ``dim``, ``default_threshold``)
+
+    Extra ``**kwargs`` are forwarded to the constructor verbatim.
+    """
+    if kind == "hashed-ngram":
+        return HashedNGramBackend(**kwargs)  # type: ignore[arg-type]
+    if kind == "openai":
+        return OpenAIEmbeddingBackend(**kwargs)  # type: ignore[arg-type]
+    if kind == "sentence-transformers":
+        return SentenceTransformerBackend(**kwargs)  # type: ignore[arg-type]
+    raise ValueError(
+        f"unknown embedding backend {kind!r}; "
+        f"choose from: 'hashed-ngram', 'openai', 'sentence-transformers'"
+    )
+
+
 __all__ = [
     "EMBED_DIM",
     "NGRAM_N",
@@ -578,4 +804,9 @@ __all__ = [
     "fit_token_idf",
     "default_token_idf",
     "EnsembleBackend",
+    "OpenAIEmbeddingBackend",
+    "OPENAI_DEFAULT_THRESHOLD",
+    "SentenceTransformerBackend",
+    "ST_DEFAULT_THRESHOLD",
+    "make_backend",
 ]

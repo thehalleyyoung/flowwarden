@@ -1,0 +1,40 @@
+{
+  "expected": {
+    "canonical": [
+      {
+        "attrs": [
+          [
+            "tenant",
+            "acme"
+          ]
+        ],
+        "level": "internal",
+        "name": "tenant",
+        "role": null
+      },
+      {
+        "attrs": [],
+        "level": "confidential",
+        "name": "pii",
+        "role": null
+      },
+      {
+        "attrs": [],
+        "level": "internal",
+        "name": "audit",
+        "role": null
+      }
+    ],
+    "canonical_json": "[{\"attrs\":[[\"tenant\",\"acme\"]],\"level\":\"internal\",\"name\":\"tenant\",\"role\":null},{\"attrs\":[],\"level\":\"confidential\",\"name\":\"pii\",\"role\":null},{\"attrs\":[],\"level\":\"internal\",\"name\":\"audit\",\"role\":null}]",
+    "digest_sha256": "840783e2179f087cd8725342eab33a23a45fcaa599d35fc50aca26e4394398fa"
+  },
+  "inputs": {
+    "python_repr": "LabelSet({Label('pii','confidential'), Label('tenant', attrs=(('tenant','acme'),)), Label('audit','internal')})"
+  },
+  "meta": {
+    "description": "A LabelSet with three labels. Members are emitted sorted by their own canonical-JSON encoding so frozenset iteration order does not leak into the wire form.",
+    "kind": "label-lattice",
+    "name": "04-label-set-three",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

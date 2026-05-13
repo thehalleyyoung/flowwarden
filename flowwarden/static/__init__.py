@@ -47,6 +47,7 @@ Tests: see ``tests/test_static.py`` and
 from __future__ import annotations
 
 import ast
+import hashlib
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -84,6 +85,31 @@ class StaticToolDef:
     accepts: dict[str, str] = field(default_factory=dict)
     return_labels: list[LabelHint] = field(default_factory=list)
     accept_labels: dict[str, list[LabelHint]] = field(default_factory=dict)
+
+    def declared_labels(self) -> "DeclaredLabels":
+        """Return a :class:`DeclaredLabels` snapshot built from static analysis hints."""
+        from ..tools import DeclaredLabels
+        from ..labels import Label, LabelSet
+
+        def hints_to_labelset(hints: list[LabelHint]) -> LabelSet:
+            labels = []
+            for h in hints:
+                h_attrs = dict(h.attrs)
+                level = h_attrs.pop("level", "internal")
+                attrs_tuple = tuple(h_attrs.items())
+                labels.append(Label(h.name, level=level, attrs=attrs_tuple))
+            return LabelSet(labels)
+
+        returns_is_dynamic = bool(self.returns) and not self.return_labels
+        accepts_map = {
+            arg: hints_to_labelset(hints)
+            for arg, hints in self.accept_labels.items()
+        }
+        return DeclaredLabels(
+            returns=hints_to_labelset(self.return_labels),
+            returns_is_dynamic=returns_is_dynamic,
+            accepts=accepts_map,
+        )
 
 
 _LABEL_CTOR_RE = re.compile(r"""Label\(\s*['"]([\w-]+)['"]""")
@@ -168,6 +194,35 @@ def _module_label_symbols(tree: ast.AST) -> dict[str, LabelHint]:
     return symbols
 
 
+def _discover_tools_in_tree(
+    tree: ast.AST,
+    filepath: str,
+    symbols: dict[str, LabelHint],
+) -> list[StaticToolDef]:
+    """Extract all ``@tool``-decorated definitions from an already-parsed AST."""
+    found: list[StaticToolDef] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for dec in node.decorator_list:
+            if not _is_tool_decorator(dec):
+                continue
+            sd = StaticToolDef(name=node.name, file=filepath, line=node.lineno)
+            if isinstance(dec, ast.Call):
+                for kw in dec.keywords:
+                    if kw.arg == "returns":
+                        sd.returns = ast.unparse(kw.value)
+                        sd.return_labels = _hint_from_expr(sd.returns, symbols)
+                    elif kw.arg == "accepts" and isinstance(kw.value, ast.Dict):
+                        for k, v in zip(kw.value.keys, kw.value.values):
+                            if isinstance(k, ast.Constant):
+                                raw = ast.unparse(v)
+                                sd.accepts[str(k.value)] = raw
+                                sd.accept_labels[str(k.value)] = _hint_from_expr(raw, symbols)
+            found.append(sd)
+    return found
+
+
 def discover_tools(root: str | Path) -> list[StaticToolDef]:
     root = Path(root)
     found: list[StaticToolDef] = []
@@ -177,25 +232,7 @@ def discover_tools(root: str | Path) -> list[StaticToolDef]:
         except (SyntaxError, UnicodeDecodeError):
             continue
         symbols = _module_label_symbols(tree)
-        for node in ast.walk(tree):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            for dec in node.decorator_list:
-                if not _is_tool_decorator(dec):
-                    continue
-                sd = StaticToolDef(name=node.name, file=str(py), line=node.lineno)
-                if isinstance(dec, ast.Call):
-                    for kw in dec.keywords:
-                        if kw.arg == "returns":
-                            sd.returns = ast.unparse(kw.value)
-                            sd.return_labels = _hint_from_expr(sd.returns, symbols)
-                        elif kw.arg == "accepts" and isinstance(kw.value, ast.Dict):
-                            for k, v in zip(kw.value.keys, kw.value.values):
-                                if isinstance(k, ast.Constant):
-                                    raw = ast.unparse(v)
-                                    sd.accepts[str(k.value)] = raw
-                                    sd.accept_labels[str(k.value)] = _hint_from_expr(raw, symbols)
-                found.append(sd)
+        found.extend(_discover_tools_in_tree(tree, str(py), symbols))
     return found
 
 
@@ -414,21 +451,138 @@ def _record_arg_flow(
         )
 
 
-def analyse_flows(root: str | Path, *, policy: Policy | None = None) -> StaticAnalysisResult:
-    """Discover @tool defs, intra-procedural flows, and policy violations."""
-    root = Path(root)
-    tools = discover_tools(root)
-    tool_by_name = {t.name: t for t in tools}
+def analyse_flows(
+    root: str | Path,
+    *,
+    policy: Policy | None = None,
+    cache: "str | Path | StaticCache | None" = None,
+) -> StaticAnalysisResult:
+    """Discover @tool defs, intra-procedural flows, and policy violations.
 
-    flows: list[StaticFlow] = []
-    for py in sorted(root.rglob("*.py")):
-        try:
-            tree = ast.parse(py.read_text(encoding="utf-8"))
-        except (SyntaxError, UnicodeDecodeError):
-            continue
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                flows.extend(_walk_function_for_flows(node, tool_by_name, str(py)))
+    Parameters
+    ----------
+    root:
+        Root directory to scan for ``*.py`` files.
+    policy:
+        Optional :class:`Policy` to evaluate against discovered flows.
+    cache:
+        Optional on-disk cache.  Pass a :class:`pathlib.Path`, a path
+        string, or a :class:`StaticCache` instance.  When provided the
+        cache is consulted before parsing each file and updated after
+        the analysis completes.  A ``None`` value disables caching.
+    """
+    from ._cache import (
+        StaticCache,
+        FileCacheEntry,
+        compute_tools_hash,
+    )
+
+    root = Path(root)
+
+    if cache is None:
+        # ---- Non-cached path (original behaviour) ----
+        tools = discover_tools(root)
+        tool_by_name = {t.name: t for t in tools}
+        flows: list[StaticFlow] = []
+        for py in sorted(root.rglob("*.py")):
+            try:
+                tree = ast.parse(py.read_text(encoding="utf-8"))
+            except (SyntaxError, UnicodeDecodeError):
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    flows.extend(_walk_function_for_flows(node, tool_by_name, str(py)))
+    else:
+        # ---- Cached path ----
+        if not isinstance(cache, StaticCache):
+            cache = StaticCache(cache)
+        state = cache.load()
+
+        # Phase 1 — tool discovery.  Skip ast.parse for content-hash hits.
+        all_tools: list[StaticToolDef] = []
+        parsed_trees: dict[str, ast.AST] = {}
+        file_hashes: dict[str, str] = {}
+
+        for py in sorted(root.rglob("*.py")):
+            try:
+                raw = py.read_bytes()
+            except OSError:
+                continue
+            content_hash = hashlib.sha256(raw).hexdigest()
+            file_hashes[str(py)] = content_hash
+
+            entry = state.files.get(str(py))
+            if entry is not None and entry.content_hash == content_hash:
+                # Content unchanged — reuse cached tool defs.
+                all_tools.extend(entry.tools)
+            else:
+                # Content changed (or first run) — must parse.
+                try:
+                    text = raw.decode("utf-8", errors="replace")
+                    tree = ast.parse(text)
+                except (SyntaxError, UnicodeDecodeError):
+                    continue
+                parsed_trees[str(py)] = tree
+                symbols = _module_label_symbols(tree)
+                file_tools = _discover_tools_in_tree(tree, str(py), symbols)
+                all_tools.extend(file_tools)
+                state.files[str(py)] = FileCacheEntry(
+                    content_hash=content_hash,
+                    tools=file_tools,
+                    wrappers={},
+                    flows=[],
+                )
+
+        # Phase 2 — check whether the global tool table is stable.
+        new_tools_hash = compute_tools_hash(all_tools)
+        cache_tools_valid = new_tools_hash == state.tools_hash
+        tools = all_tools
+        tool_by_name = {t.name: t for t in tools}
+
+        # Phase 3 — flow analysis.  Reuse cached flows when the tool
+        # table is unchanged; otherwise re-walk (but skip re-parse when
+        # the file's AST was already produced in phase 1).
+        flows = []
+        for py in sorted(root.rglob("*.py")):
+            py_str = str(py)
+            if py_str not in file_hashes:
+                continue
+
+            entry = state.files.get(py_str)
+
+            if cache_tools_valid and entry is not None:
+                # Tool table stable → reuse cached flows (even if empty).
+                flows.extend(entry.flows)
+                continue
+
+            # Need to walk flows for this file.
+            if py_str in parsed_trees:
+                file_tree: ast.AST = parsed_trees[py_str]
+            else:
+                # tools_hash changed but content was a cache hit; we must
+                # re-parse to re-walk flows.
+                try:
+                    raw = Path(py_str).read_bytes()
+                    text = raw.decode("utf-8", errors="replace")
+                    file_tree = ast.parse(text)
+                except (SyntaxError, UnicodeDecodeError):
+                    continue
+
+            file_flows: list[StaticFlow] = []
+            for node in ast.walk(file_tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    file_flows.extend(
+                        _walk_function_for_flows(node, tool_by_name, py_str)
+                    )
+            flows.extend(file_flows)
+
+            # Update the cache entry with the fresh flows.
+            if entry is not None:
+                entry.flows = file_flows
+
+        # Persist the updated state.
+        state.tools_hash = new_tools_hash
+        cache.save(state)
 
     violations: list[StaticViolation] = []
     if policy is not None:
@@ -625,7 +779,22 @@ __all__ = [
     "StaticFlow",
     "StaticViolation",
     "StaticAnalysisResult",
+    "StaticCache",
     "discover_tools",
     "analyse_flows",
     "to_sarif",
 ]
+
+
+def _get_static_cache_class():
+    from ._cache import StaticCache
+    return StaticCache
+
+
+# Re-export StaticCache at the package level so ``from flowwarden.static
+# import StaticCache`` works without an extra submodule import.
+def __getattr__(name: str):  # noqa: N807
+    if name == "StaticCache":
+        from ._cache import StaticCache
+        return StaticCache
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

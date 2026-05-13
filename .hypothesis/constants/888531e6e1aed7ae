@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/comet_sigma/cli_l1_runtime.py
+# hypothesis_version: 6.148.7
+
+[0.0, '(no features)\n', ',', ', ', '--format', '--ignore-flag', '--persist', '--projection', '--run-id', '--runlog', '--stdin', '--top', '--windows', '<stdin>', 'ad-hoc', 'base', 'cmd_l1_runtime', 'comet-sigma', 'csub', 'event', 'events_observed', 'feature_vector', 'flag_enabled', 'json', 'l1', 'l1cmd', 'l2', 'l2cmd', 'l3', 'l3cmd', 'projection', 'run_id', 'run_start', 'runtime', 'schema', 'source', 'store_true', 'table', 'ts', 'windows']

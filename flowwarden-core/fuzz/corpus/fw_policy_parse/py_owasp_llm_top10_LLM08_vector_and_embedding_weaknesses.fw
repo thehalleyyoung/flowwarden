@@ -1,0 +1,21 @@
+# OWASP LLM08:2025 — Vector and Embedding Weaknesses
+#
+# Untrusted text that is being embedded for a vector index inherits
+# the `untrusted` label; if it then flows into the production vector
+# index without sanitisation, it can poison retrieval. Cross-tenant
+# vector reads are forbidden by attribute condition.
+
+forbid label(untrusted)         flow_to tool(vector_index_write).
+forbid label(unverified_corpus) flow_to tool(vector_index_write).
+
+# Embedding leakage: PII embedded into a shared (cross-tenant) index
+# is itself a disclosure.
+forbid label(pii) flow_to tool(vector_index_write) where tool.shared == "true".
+forbid label(phi) flow_to tool(vector_index_write) where tool.shared == "true".
+
+# Cross-tenant retrieval: a tenant-A query may not read a tenant-B
+# index. Encoded as: a label(tenant=A) query may not flow into a
+# vector tool whose `tool.tenant != "A"`.
+forbid label(tenant=acme)    flow_to tool(vector_*) where tool.tenant != "acme".
+forbid label(tenant=globex)  flow_to tool(vector_*) where tool.tenant != "globex".
+forbid label(tenant=initech) flow_to tool(vector_*) where tool.tenant != "initech".

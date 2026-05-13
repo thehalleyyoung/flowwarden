@@ -1,0 +1,7 @@
+usage: flowwarden bench [-h] [--tools TOOLS] [--depth DEPTH] [--seed SEED]
+
+options:
+  -h, --help     show this help message and exit
+  --tools TOOLS
+  --depth DEPTH
+  --seed SEED

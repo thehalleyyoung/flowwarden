@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/reranking.py
+# hypothesis_version: 6.148.7
+
+[-1.0, 0.0, 1e-09, 0.3, 0.4, 0.5, 0.7, 0.75, 1.0, 1.5, 4.0, 30.0, '-p', '1', '[A-Za-z]+', '\\d', '\\d+', 'a', 'acronym', 'agent', 'an', 'and', 'are', 'as', 'at', 'be', 'bm25_pool', 'by', 'claude', 'codex', 'copilot', 'cross_encoder_bigram', 'diversity', 'do', 'for', 'from', 'have', 'how', 'i', 'identity', 'if', 'in', 'is', 'it', 'lexical_overlap', 'long', 'name', 'of', 'on', 'or', 'position_decay', 'query_adaptive', 'reranker', 'rrf', 'short', 'so', 'that', 'the', 'this', 'to', 'was', 'we', 'weighted_sum', 'what', 'when', 'where', 'which', 'with', 'you', 'your']

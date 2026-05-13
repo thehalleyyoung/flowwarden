@@ -1,0 +1,58 @@
+{
+  "expected": {
+    "canonical": {
+      "body_keys": [
+        "schema",
+        "run_id",
+        "response_hash",
+        "provenance_graph_hash",
+        "label_inheritance",
+        "policy_version",
+        "policy_decisions",
+        "signer"
+      ],
+      "bundle_schema": "cyclonedx-ai/1.0-flowwarden",
+      "canonical_signature_algorithm": "Ed25519",
+      "hash_algorithm": "SHA-256",
+      "integer_seconds_since_epoch": true,
+      "kind": "fw-ifc/attestation-bundle",
+      "optional_keys": [
+        "sig",
+        "signature_chain"
+      ],
+      "receipt_keys": [
+        "log_id",
+        "leaf_index",
+        "leaf_hash",
+        "tree_size",
+        "inclusion_proof",
+        "signed_tree_head"
+      ],
+      "schema": "fw-ifc/attestation-bundle/fw-ifc-v0.1-draft",
+      "schema_url": "https://flowwarden.dev/specs/fw-ifc/v0.1/attestation-bundle.md",
+      "signature_algorithms": [
+        "Ed25519",
+        "HMAC-SHA-256"
+      ],
+      "signature_chain_link_keys": [
+        "alg",
+        "key_id",
+        "sig",
+        "prev"
+      ],
+      "spec_version": "fw-ifc-v0.1-draft",
+      "timestamp_format": "RFC-3339-UTC"
+    },
+    "canonical_json": "{\"body_keys\":[\"schema\",\"run_id\",\"response_hash\",\"provenance_graph_hash\",\"label_inheritance\",\"policy_version\",\"policy_decisions\",\"signer\"],\"bundle_schema\":\"cyclonedx-ai/1.0-flowwarden\",\"canonical_signature_algorithm\":\"Ed25519\",\"hash_algorithm\":\"SHA-256\",\"integer_seconds_since_epoch\":true,\"kind\":\"fw-ifc/attestation-bundle\",\"optional_keys\":[\"sig\",\"signature_chain\"],\"receipt_keys\":[\"log_id\",\"leaf_index\",\"leaf_hash\",\"tree_size\",\"inclusion_proof\",\"signed_tree_head\"],\"schema\":\"fw-ifc/attestation-bundle/fw-ifc-v0.1-draft\",\"schema_url\":\"https://flowwarden.dev/specs/fw-ifc/v0.1/attestation-bundle.md\",\"signature_algorithms\":[\"Ed25519\",\"HMAC-SHA-256\"],\"signature_chain_link_keys\":[\"alg\",\"key_id\",\"sig\",\"prev\"],\"spec_version\":\"fw-ifc-v0.1-draft\",\"timestamp_format\":\"RFC-3339-UTC\"}",
+    "digest_sha256": "b9d2342a5e844add9159c477ede19131ace1d08268855dc171f3a571c86a82a2"
+  },
+  "inputs": {
+    "python_class": "AttestationBundleSpec"
+  },
+  "meta": {
+    "description": "Canonical encoding of the fw-ifc/attestation-bundle descriptor.",
+    "kind": "spec-descriptors",
+    "name": "attestation-bundle",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

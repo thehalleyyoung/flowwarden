@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/neighborhood.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.5, '\n\n---\n\n', 'ChunkNeighborhood', 'NeighborSpan', 'NeighborhoodExpander', 'NeighborhoodFinding', 'boundary_saturated', 'info', 'merge_neighbor_spans', 'redundant_top_hits', 'single_chunk_doc', 'spans_to_text', 'warning']

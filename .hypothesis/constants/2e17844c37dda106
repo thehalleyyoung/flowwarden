@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/provenance/attestation.py
+# hypothesis_version: 6.148.7
+
+['$schema', ',', '0.0.1', '1.6', '1970-01-01T00:00:00Z', ':', 'CycloneDX', 'bom-ref', 'bomFormat', 'component', 'components', 'did:key:flowwarden-', 'externalReferences', 'flowwarden', 'flowwarden-run', 'flowwarden:run_id', 'flowwarden:schema', 'flowwarden:signer', 'hmac-sha256:', 'hybrid_signatures', 'label_coverage', 'label_inheritance', 'metadata', 'name', 'policy_decisions', 'policy_version', 'properties', 'response_hash', 'run_id', 'schema', 'schemas', 'serialNumber', 'sha256:', 'sig', 'signature_chain', 'signer', 'specVersion', 'timestamp', 'tools', 'type', 'urn:uuid:', 'utf-8', 'value', 'vendor', 'version']

@@ -1,0 +1,6 @@
+{
+  "schema_version": 42,
+  "object_type": "flowwarden.provenance.graph",
+  "run_id": "run-001",
+  "nodes": []
+}

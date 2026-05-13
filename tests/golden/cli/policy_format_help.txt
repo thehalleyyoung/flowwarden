@@ -1,0 +1,11 @@
+usage: flowwarden policy format [-h] [--check] [--stdout] [--diff] policy
+
+positional arguments:
+  policy      path to the .fw policy file
+
+options:
+  -h, --help  show this help message and exit
+  --check     exit 1 if the file is not in canonical format (CI mode; no
+              writes)
+  --stdout    print formatted policy to stdout instead of writing in-place
+  --diff      show a unified diff of what format would change (no writes)

@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/policy_uri.py
+# hypothesis_version: 6.148.7
+
+['#[^\\n]*', ',', ':', '@', 'POLICY_URI_RE', 'POLICY_URI_SHORT_LEN', 'Path', 'hex', 'line', 'name', 'policy.fw', 'policy_content_uri', 'raw', 'to_dict', 'utf-8', '\ufeff']

@@ -1,0 +1,54 @@
+[
+  {
+    "rule_number": 2,
+    "rule_title": "Deliver ONE coherent thematic improvement per round",
+    "severity": "warning",
+    "message": "The HEAD commit (e25ef98 'kitchensink r0023 test_forge') contains no source-code or test changes. The non-binary diff touches only bookkeeping artifacts (.kitchensink/dossier.md, GROUNDING.md, _audit/findings.jsonl, _critic/findings.json, meta/run_obligations.md) plus stale __pycache__ blobs. A 'test_forge' round labeled as such must move at least one test file or production-code line; this round delivered no thematic improvement.",
+    "evidence": [
+      "git diff HEAD~1 HEAD --name-only -> only .kitchensink/dossier.md, GROUNDING.md, _audit/findings.jsonl, _critic/findings.json, meta/run_obligations.md, plus 9 *.pyc files",
+      "commit subject: 'kitchensink r0023 test_forge' (e25ef98)"
+    ]
+  },
+  {
+    "rule_number": 3,
+    "rule_title": "Tests come with features (and Rule 3b: TEST-FORGE rounds must strengthen tests)",
+    "severity": "warning",
+    "message": "This round is explicitly tagged 'test_forge' (per commit message) but no file under tests/ is modified. Rule 3b requires test-forge rounds to replace xfail/skip with real assertions, remove mocks from test_e2e_*.py, or add numeric-threshold assertions — none of which happened because no tests/*.py file was touched.",
+    "evidence": [
+      "git diff HEAD~1 HEAD --name-only | grep '^tests/' -> only 'tests/__pycache__/test_redaction.cpython-314-pytest-8.4.2.pyc' (a build artifact, not source)",
+      "Commit message: 'kitchensink r0023 test_forge'"
+    ]
+  },
+  {
+    "rule_number": 3,
+    "rule_title": "End-to-end fixture testing is mandatory",
+    "severity": "advisory",
+    "message": "Because no tests changed, this round adds no new e2e fixture test. The constitution requires at least one fixture-driven e2e test per round; the obligation is unmet for r0023 test_forge.",
+    "evidence": [
+      "No new files under tests/fixtures/ in the diff",
+      "git diff HEAD~1 HEAD --stat shows 0 test source files changed"
+    ]
+  },
+  {
+    "rule_number": 0,
+    "rule_title": "Hygiene: do not commit build artifacts",
+    "severity": "advisory",
+    "message": "9 *.pyc files under flowwarden/__pycache__/ and tests/__pycache__/ are part of this commit's diff. __pycache__ should be gitignored; committing pyc rebuild noise pollutes diffs and obscures the (in this case, empty) substantive change-set that would let reviewers judge constitutional compliance.",
+    "evidence": [
+      "flowwarden/__pycache__/__init__.cpython-311.pyc",
+      "flowwarden/__pycache__/calibration.cpython-314.pyc",
+      "tests/__pycache__/test_redaction.cpython-314-pytest-8.4.2.pyc",
+      "(6 additional .pyc entries in git diff HEAD~1 HEAD --name-only)"
+    ]
+  },
+  {
+    "rule_number": 0,
+    "rule_title": "CONSTITUTION.md must exist and be readable",
+    "severity": "advisory",
+    "message": "The brief instructed 'Read CONSTITUTION.md (must exist).' but no CONSTITUTION.md file is present in the repository root or any subdirectory under /Users/halleyyoung/projects/kitchensink/repos/flowwarden. Findings here are therefore graded against the inline KITCHENSINK PRINCIPLE (Rules 1-5) embedded in the brief rather than a checked-in constitution.",
+    "evidence": [
+      "find . -maxdepth 3 -iname 'CONSTITUTION*' -> (no results)",
+      "ls CONSTITUTION.md -> 'No such file or directory'"
+    ]
+  }
+]

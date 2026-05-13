@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/pr_signature.py
+# hypothesis_version: 6.148.7
+
+[0.0, 1e-09, 0.95, 1.0, '-->', '-inf', 'PRSignature', 'PRSignatureError', 'SIGNATURE_ALGORITHM', 'SIGNATURE_CLOSE', 'SIGNATURE_OPEN', '^[0-9a-f]{64}$', '_E', 'algorithm', 'block_version', 'build_pr_signature', 'compute_uplift_ci', 'diagnostic', 'diagnostic_hash', 'ev_interval', 'expected_uplift', 'expected_uplift_ci', 'hi', 'inf', 'items', 'level', 'lo', 'notes', 'payload', 'prescription_hash', 'ragdoctor', 'schema_versions', 'to_dict', 'utf-8', 'v1', 'verify_pr_body']

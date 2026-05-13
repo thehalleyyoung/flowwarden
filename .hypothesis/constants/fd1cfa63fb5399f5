@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/ci/junit_report.py
+# hypothesis_version: 6.148.7
+
+['(no-location)', '(no-rule)', '.', '/', '0', 'artifactLocation', 'classname', 'errors', 'failure', 'failures', 'flowwarden', 'labels', 'level', 'locations', 'message', 'name', 'note', 'physicalLocation', 'properties', 'region', 'ruleId', 'sarif_to_junit', 'sink_tool', 'source_tool', 'startLine', 'testcase', 'tests', 'testsuite', 'testsuites', 'text', 'time', 'type', 'unicode', 'uri', 'warning']

@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flowwarden.dev/specs/fw-ifc/v1/schemas/runlog.schema.json",
+  "title": "Flowwarden Run-Log Event v1",
+  "description": "Wire format v1 for a single JSONL event line in a flowwarden run-log file (flowwarden/runlog.py). A run-log file contains one JSON object per line; this schema validates a SINGLE event line. Each event has a required 'event' discriminator string. The full event sequence for a run is: run_start → zero or more (tool_call | llm_call | decision | violation) → run_end.",
+  "oneOf": [
+    { "$ref": "#/$defs/run_start" },
+    { "$ref": "#/$defs/tool_call" },
+    { "$ref": "#/$defs/llm_call" },
+    { "$ref": "#/$defs/decision" },
+    { "$ref": "#/$defs/violation" },
+    { "$ref": "#/$defs/run_end" }
+  ],
+  "$defs": {
+    "base_event": {
+      "type": "object",
+      "required": ["event", "ts"],
+      "properties": {
+        "event": { "type": "string" },
+        "ts": {
+          "type": "number",
+          "description": "Unix epoch timestamp (seconds, float) when the event was emitted."
+        }
+      }
+    },
+    "run_start": {
+      "allOf": [{ "$ref": "#/$defs/base_event" }],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "ts", "run_id", "policy_version"],
+      "properties": {
+        "event":          { "type": "string", "const": "run_start" },
+        "ts":             { "type": "number" },
+        "run_id":         { "type": "string", "minLength": 1 },
+        "policy_version": { "type": "string" }
+      }
+    },
+    "tool_call": {
+      "allOf": [{ "$ref": "#/$defs/base_event" }],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "ts", "step", "node_id", "name", "labels_in", "labels_out", "policy_decision"],
+      "properties": {
+        "event":           { "type": "string", "const": "tool_call" },
+        "ts":              { "type": "number" },
+        "step":            { "type": "integer", "minimum": 0 },
+        "node_id":         { "type": "string", "minLength": 1 },
+        "name":            { "type": "string", "minLength": 1 },
+        "labels_in":       { "type": "array", "items": { "type": "string" } },
+        "labels_out":      { "type": "array", "items": { "type": "string" } },
+        "policy_decision": { "type": "string" },
+        "result_preview":  { "type": "string" },
+        "byte_range": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "integer", "minimum": 0 }
+            }
+          ]
+        }
+      }
+    },
+    "llm_call": {
+      "allOf": [{ "$ref": "#/$defs/base_event" }],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "ts", "step", "node_id", "model", "labels_in", "labels_out"],
+      "properties": {
+        "event":            { "type": "string", "const": "llm_call" },
+        "ts":               { "type": "number" },
+        "step":             { "type": "integer", "minimum": 0 },
+        "node_id":          { "type": "string", "minLength": 1 },
+        "model":            { "type": "string" },
+        "labels_in":        { "type": "array", "items": { "type": "string" } },
+        "labels_out":       { "type": "array", "items": { "type": "string" } },
+        "markers_in":       { "type": "array", "items": { "type": "string" } },
+        "markers_out":      { "type": "array", "items": { "type": "string" } },
+        "byte_range": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "integer", "minimum": 0 }
+            }
+          ]
+        },
+        "response_preview": { "type": "string" }
+      }
+    },
+    "decision": {
+      "allOf": [{ "$ref": "#/$defs/base_event" }],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "ts", "step", "rule", "rule_line", "fired", "decision"],
+      "properties": {
+        "event":     { "type": "string", "const": "decision" },
+        "ts":        { "type": "number" },
+        "step":      { "type": "integer", "minimum": 0 },
+        "rule":      { "type": "string" },
+        "rule_line": { "type": "integer", "minimum": 0 },
+        "fired":     { "type": "boolean" },
+        "decision":  { "type": "string", "enum": ["ALLOW", "FORBID", "WARN"] }
+      }
+    },
+    "violation": {
+      "allOf": [{ "$ref": "#/$defs/base_event" }],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "ts", "step", "rule_line", "sink", "labels"],
+      "properties": {
+        "event":     { "type": "string", "const": "violation" },
+        "ts":        { "type": "number" },
+        "step":      { "type": "integer", "minimum": 0 },
+        "rule_line": { "type": "integer", "minimum": 0 },
+        "sink":      { "type": "string" },
+        "labels":    { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "run_end": {
+      "allOf": [{ "$ref": "#/$defs/base_event" }],
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["event", "ts", "run_id", "graph_hash"],
+      "properties": {
+        "event":         { "type": "string", "const": "run_end" },
+        "ts":            { "type": "number" },
+        "run_id":        { "type": "string", "minLength": 1 },
+        "graph_hash":    { "type": "string", "description": "Content hash of the provenance graph, format 'sha256:<64 hex>'." },
+        "response_text": { "type": "string" }
+      }
+    }
+  }
+}

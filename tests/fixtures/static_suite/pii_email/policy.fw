@@ -1,0 +1,1 @@
+forbid label(pii) flow_to tool(send_email).

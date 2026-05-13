@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/spec_changelog.py
+# hypothesis_version: 6.148.7
+
+['/', '<missing>', 'Changelog', 'ChangelogMismatch', 'ChangelogObject', 'ChangelogVersion', 'INDEX.json', 'WireFormatDiff', 'added_keys', 'breaking', 'candidate', 'canonical', 'changed_keys', 'changelog', 'descriptor_vector', 'diff_versions', 'digest_sha256', 'draft', 'expected', 'from_digest', 'from_version', 'fw-ifc', 'kind', 'latest_entry', 'load_changelog', 'objects', 'python_class', 'released', 'removed_keys', 'same', 'schema', 'spec_version', 'specs', 'stable', 'status', 'superseded', 'to_digest', 'to_version', 'utf-8', 'vectors_path', 'versions']

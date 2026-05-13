@@ -1,0 +1,29 @@
+# SOC 2 Trust Services Criteria — CC6: Logical and Physical Access Controls
+#
+# These rules enforce flowwarden-observable evidence for SOC2 CC6:
+# logical-access controls on AI agent toolchains.  They are *evidence
+# mappings* — i.e., the controls that flowwarden can instrument and
+# attest as part of a broader SOC2 CC6 programme.  They do not
+# substitute for organisational access-control policies.
+#
+# CC6.1  Access to AI agent tools is restricted to authorised principals.
+# CC6.3  Privileged access requires a recorded authority_check.
+# CC6.6  Sensitive data (credentials, secrets) must not reach external sinks.
+
+# Credentials / secrets must not leave the system boundary.
+forbid label(secret)               flow_to sink(external).
+forbid label(credential)           flow_to sink(external).
+forbid label(api_key)              flow_to sink(external).
+
+# Access to privileged tools requires an authority_check earlier in the run.
+require authority_check            before tool(admin_action).
+require authority_check            before tool(user_delete).
+require authority_check            before tool(role_assign).
+require authority_check            before tool(permission_grant).
+
+# Secrets must not flow into LLM context (where they could be reproduced).
+forbid label(secret)               flow_to llm_call(*).
+forbid label(credential)           flow_to llm_call(*).
+
+# Internal access-control metadata must not reach external sinks.
+forbid label(access_control_data)  flow_to sink(external).

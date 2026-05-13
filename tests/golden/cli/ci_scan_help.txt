@@ -1,0 +1,28 @@
+usage: flowwarden ci scan [-h] [--policy POLICY] [--sarif SARIF]
+                          [--baseline BASELINE]
+                          [--min-level {note,warning,error}]
+                          [--workflow-commands] [--step-summary]
+                          [--pr-comment PR_COMMENT]
+                          [--gitlab-codequality GITLAB_CODEQUALITY]
+                          [--fail-on-new] [--no-fail-on-new] [--fail-on-error]
+                          path
+
+positional arguments:
+  path
+
+options:
+  -h, --help            show this help message and exit
+  --policy POLICY
+  --sarif SARIF         write SARIF (with fingerprints) to this path
+  --baseline BASELINE   JSON baseline to diff against
+  --min-level {note,warning,error}
+                        drop results below this severity
+  --workflow-commands   print GitHub Actions ::error/::warning lines
+  --step-summary        append markdown to $GITHUB_STEP_SUMMARY (or stdout)
+  --pr-comment PR_COMMENT
+                        write PR-comment markdown body to this path
+  --gitlab-codequality GITLAB_CODEQUALITY
+                        write GitLab Code Quality JSON to this path
+  --fail-on-new         exit 1 if any *new* (non-baseline) findings appear
+  --no-fail-on-new
+  --fail-on-error       exit 1 if any error-level findings exist

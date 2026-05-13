@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/static/_cache.py
+# hypothesis_version: 6.148.7
+
+[b'\x00', b';', b'=', b'\xff', '.tmp', 'CACHE_FORMAT_VERSION', 'FileCacheEntry', 'StaticCache', 'StaticCacheState', 'compute_tools_hash', 'file_signature', 'utf-8']

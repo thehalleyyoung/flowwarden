@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/integrations/ragdoctor.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.001, 1.0, 'RagdoctorAgentRun', 'attrs', 'emit', 'end_ts', 'flowwarden', 'fw_distinct_labels', 'fw_distinct_tools', 'fw_graph_hash', 'fw_label_coverage', 'fw_labels_in', 'fw_labels_out', 'fw_markers_extra', 'fw_markers_in', 'fw_markers_missing', 'fw_markers_out', 'fw_n_decisions', 'fw_n_llm_calls', 'fw_n_redactions', 'fw_n_tool_calls', 'fw_n_violations', 'fw_node_id', 'fw_node_kind', 'fw_parent_node_ids', 'fw_policy_decision', 'fw_policy_version', 'fw_rule_fire_counts', 'fw_run', 'fw_run_failed', 'fw_run_id', 'fw_source', 'llm_call', 'metrics_to_trace', 'name', 'ok', 'parent_id', 'record_trace', 'run_with_ragdoctor', 'span_id', 'spans', 'start_ts', 'status', 'trace', 'trace_id']

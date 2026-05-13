@@ -1,0 +1,17 @@
+# GDPR Article 5(1)(b) — Purpose Limitation
+#
+# Personal data collected for one specified, explicit, and legitimate
+# purpose (`original_purpose`) must not flow to tools that serve a
+# different purpose. Labels carrying `secondary_use` mark data that has
+# been re-purposed without a new lawful basis.
+
+forbid label(secondary_use) flow_to tool(profile_build).
+forbid label(secondary_use) flow_to tool(ad_targeting).
+forbid label(secondary_use) flow_to tool(third_party_share).
+forbid label(secondary_use) flow_to tool(automated_decision).
+forbid label(secondary_use) flow_to sink(external).
+forbid label(secondary_use) flow_to llm_call(*).
+
+# Cross-purpose marketing uses are specifically prohibited.
+forbid label(original_purpose=research) flow_to tool(marketing_send).
+forbid label(original_purpose=support)  flow_to tool(ad_targeting).

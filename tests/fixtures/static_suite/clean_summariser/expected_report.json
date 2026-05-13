@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0",
+  "flowwarden_version": "<VERSION>",
+  "root": "<ROOT>",
+  "policy": {
+    "path": "tests/fixtures/static_suite/clean_summariser/policy.fw",
+    "sha256": "9504b3998a9d0a588f41d270b27bdcbf8156204f268d17101828e0da8f1c91cc"
+  },
+  "tools": [
+    {
+      "name": "lookup_customer",
+      "file": "app.py",
+      "line": 12,
+      "returns": "PII",
+      "accepts": {},
+      "return_labels": [
+        {
+          "name": "pii",
+          "raw": "Label('pii', level='confidential')",
+          "attrs": {
+            "level": "confidential"
+          }
+        }
+      ],
+      "accept_labels": {}
+    },
+    {
+      "name": "summariser",
+      "file": "app.py",
+      "line": 17,
+      "returns": null,
+      "accepts": {},
+      "return_labels": [],
+      "accept_labels": {}
+    }
+  ],
+  "flows": [
+    {
+      "source_tool": "lookup_customer",
+      "sink_tool": "summariser",
+      "sink_arg": "body",
+      "labels": [
+        "pii"
+      ],
+      "via": [
+        "record"
+      ],
+      "file": "app.py",
+      "line": 23
+    }
+  ],
+  "violations": [],
+  "summary": {
+    "tool_count": 2,
+    "flow_count": 1,
+    "violation_count": 0,
+    "error_count": 0,
+    "warning_count": 0
+  }
+}

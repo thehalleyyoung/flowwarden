@@ -1,0 +1,18 @@
+From HEAD Mon Sep 17 00:00:00 2001
+From: Hypothesis 6.148.5 <no-reply@hypothesis.works>
+Date: Tue, 12 May 2026 17:19:30
+Subject: [PATCH] Hypothesis: add explicit examples
+
+---
+--- ./tests/comet_sigma/test_l1_runtime_monotonicity.py
++++ ./tests/comet_sigma/test_l1_runtime_monotonicity.py
+@@ -282,6 +282,9 @@
+ @settings(max_examples=40, deadline=None,
+           suppress_health_check=[HealthCheck.too_slow])
+ @given(events=_sorted_event_list_strategy(min_size=1, max_size=40))
++@example(
++    events=[{"event": "tool_call", "ts": 0.0}],  # or any other generated value
++).via("discovered failure")
+ def test_projection_signs_and_width_dominance(events):
+     now = max(e["ts"] for e in events) + 0.5
+     em = _make_emitter(now=now)

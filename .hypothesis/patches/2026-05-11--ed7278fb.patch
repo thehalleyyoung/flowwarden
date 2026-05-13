@@ -1,0 +1,43 @@
+From HEAD Mon Sep 17 00:00:00 2001
+From: Hypothesis 6.148.7 <no-reply@hypothesis.works>
+Date: Mon, 11 May 2026 22:23:57
+Subject: [PATCH] Hypothesis: add explicit examples
+
+---
+--- ./tests/test_labels_hypothesis.py
++++ ./tests/test_labels_hypothesis.py
+@@ -443,6 +443,10 @@
+ 
+ @_SETTINGS
+ @given(labels(), labels())
++@example(
++    label_a=Label(name="a", level="confidential", role=None, attrs=()),
++    label_b=Label(name="a", level="confidential", role=None, attrs=()),
++).via("discovered failure")
+ def test_lattice_meet_of_two_labels_gives_min_level(
+     label_a: Label, label_b: Label
+ ) -> None:
+--- ./tests/test_policy_evaluator_differential.py
++++ ./tests/test_policy_evaluator_differential.py
+@@ -403,6 +403,11 @@
+     suppress_health_check=[HealthCheck.too_slow, HealthCheck.function_scoped_fixture],
+ )
+ @given(policy=_wire_policy(), labels=_label_set)
++@example(
++    # The test always failed when commented parts were varied together.
++    policy=WirePolicy(rules=()),  # or any other generated value
++    labels=[],  # or any other generated value
++).via("discovered failure")
+ def test_rust_matches_python_generated(policy: WirePolicy, labels: list[str]) -> None:
+     assert _rust_eval(policy, labels) == _python_eval(policy, labels)
+ 
+--- ./tests/test_sidechannel_fuzz.py
++++ ./tests/test_sidechannel_fuzz.py
+@@ -216,6 +216,7 @@
+ 
+ @_FUZZ_SETTINGS
+ @given(payload=_payload_strategy())
++@example(payload="</fw:span<fw:span>>").via("discovered failure")
+ def test_strip_markers_never_crashes_and_is_idempotent(payload: str) -> None:
+     once = strip_markers(payload)
+     twice = strip_markers(once)

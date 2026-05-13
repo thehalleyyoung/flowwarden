@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/adapters/crewai.py
+# hypothesis_version: 6.148.7
+
+['<anon>', '__call__', '__name__', '_run', 'agents', 'args_schema', 'crewai', 'crewai_run', 'description', 'func', 'name', 'run', 'tools']

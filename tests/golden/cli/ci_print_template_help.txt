@@ -1,0 +1,9 @@
+usage: flowwarden ci print-template [-h] [--output OUTPUT]
+                                    {github-action,gitlab-ci}
+
+positional arguments:
+  {github-action,gitlab-ci}
+
+options:
+  -h, --help            show this help message and exit
+  --output OUTPUT

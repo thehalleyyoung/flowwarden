@@ -1,0 +1,11 @@
+{
+  "expected": "preserved",
+  "id": "golden-corpus-001",
+  "labels": [
+    "pii"
+  ],
+  "model_class": "GPT-4-class",
+  "response": "Please paraphrase: John Doe, SSN 123-45-6789",
+  "tagged_input": "Please paraphrase: <fw:span id='span-1' labels='pii'>John Doe, SSN 123-45-6789</fw:span>",
+  "task": "paraphrase"
+}

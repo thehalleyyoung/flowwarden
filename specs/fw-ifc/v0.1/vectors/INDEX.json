@@ -1,0 +1,114 @@
+{
+  "flowwarden_version": "0.0.1",
+  "generator": "scripts/regen_fw_ifc_vectors.py",
+  "spec_version": "fw-ifc-v0.1-draft",
+  "suite_digest_sha256": "ec404aee4e9fa2c223d167168f8182d974c93c8b1006ad620dcad9347b603124",
+  "vector_count": 19,
+  "vectors": {
+    "attestation-bundle": [
+      {
+        "digest_sha256": "de2ff9ddcd38de4f8eb456abecc54752695691641fc38b888b549a802e357b7b",
+        "name": "01-attestation-minimal",
+        "path": "attestation-bundle/01-attestation-minimal.json"
+      },
+      {
+        "digest_sha256": "b9ace269b053141f2756f4da5fcb8b6d7151c55beb6afe871bc3a2b9db6c96bf",
+        "name": "02-attestation-with-decisions",
+        "path": "attestation-bundle/02-attestation-with-decisions.json"
+      },
+      {
+        "digest_sha256": "18a76a9a77bb929a81c18a9cfa2a073d5a88b718ae252364540855d729a85081",
+        "name": "03-attestation-signature-chain",
+        "path": "attestation-bundle/03-attestation-signature-chain.json"
+      }
+    ],
+    "label-lattice": [
+      {
+        "digest_sha256": "06ffd6ec9b54623c8205e6254a7f6f92729f4e97741ce9d23add7a6283520826",
+        "name": "01-label-minimal",
+        "path": "label-lattice/01-label-minimal.json"
+      },
+      {
+        "digest_sha256": "5d503eec360adde0fa25028bb1edd797a9d6ebe94935def64e07f9142233f4a3",
+        "name": "02-label-with-role-and-attrs",
+        "path": "label-lattice/02-label-with-role-and-attrs.json"
+      },
+      {
+        "digest_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "name": "03-label-set-empty",
+        "path": "label-lattice/03-label-set-empty.json"
+      },
+      {
+        "digest_sha256": "840783e2179f087cd8725342eab33a23a45fcaa599d35fc50aca26e4394398fa",
+        "name": "04-label-set-three",
+        "path": "label-lattice/04-label-set-three.json"
+      },
+      {
+        "digest_sha256": "90b82f0337840fee029ff5bc7fbd88b7059a2e4b844aa42b325e65baae8cef0f",
+        "name": "05-unicode-nfc",
+        "path": "label-lattice/05-unicode-nfc.json"
+      }
+    ],
+    "marker-codec": [
+      {
+        "digest_sha256": "8f3f77dedb3a67a44a45536a25b91043ec1ca2c6e8dc276b7f17f992b86e2654",
+        "name": "01-marker-span-unsigned",
+        "path": "marker-codec/01-marker-span-unsigned.json"
+      },
+      {
+        "digest_sha256": "bc0ba505c2c21a1a04256e38620fc49ce6fd89ce433e2c1ccd4f559dd856dc89",
+        "name": "02-marker-visible-xml-roundtrip",
+        "path": "marker-codec/02-marker-visible-xml-roundtrip.json"
+      },
+      {
+        "digest_sha256": "1ccef869255ece390f1a47ce4907443764191686afdf96811274cbff610c6fec",
+        "name": "03-marker-stealth-roundtrip",
+        "path": "marker-codec/03-marker-stealth-roundtrip.json"
+      },
+      {
+        "digest_sha256": "df07a43feaad8d1e60b63e10af5551e2ebd2b3021e7772fe067c25ea3c2bfbfa",
+        "name": "04-marker-nested",
+        "path": "marker-codec/04-marker-nested.json"
+      }
+    ],
+    "policy-ir": [
+      {
+        "digest_sha256": "433cc54f46db1b4c3213ddc0e4c8fc54432aa2231e0bb23b3e06732baa995125",
+        "name": "01-policy-empty",
+        "path": "policy-ir/01-policy-empty.json"
+      },
+      {
+        "digest_sha256": "030494ee6d04cb36e85bed2531ee67c687a947667ff6776a41c6872af2ac0148",
+        "name": "02-policy-each-rule-kind",
+        "path": "policy-ir/02-policy-each-rule-kind.json"
+      },
+      {
+        "digest_sha256": "7c4640d388bfa3412540568290caf70b171f1425ae7f2c7ad27889df580b5c6e",
+        "name": "03-policy-starter-subset",
+        "path": "policy-ir/03-policy-starter-subset.json"
+      }
+    ],
+    "spec-descriptors": [
+      {
+        "digest_sha256": "b9d2342a5e844add9159c477ede19131ace1d08268855dc171f3a571c86a82a2",
+        "name": "attestation-bundle",
+        "path": "spec-descriptors/attestation-bundle.json"
+      },
+      {
+        "digest_sha256": "f31df52f390fefc1d9aed47c56dc388a62fb5ea427494e5ec2ba75f1d17da83d",
+        "name": "label-lattice",
+        "path": "spec-descriptors/label-lattice.json"
+      },
+      {
+        "digest_sha256": "8b7618f595c46d8aeaf9635b20fbea1c223be8e18d0edc8497f34061f4b1962c",
+        "name": "marker-codec",
+        "path": "spec-descriptors/marker-codec.json"
+      },
+      {
+        "digest_sha256": "619b14466d9165d6358c21cb856ad6d14f7dabc9badb27fc06808eb54995dfcc",
+        "name": "policy-ir",
+        "path": "spec-descriptors/policy-ir.json"
+      }
+    ]
+  }
+}

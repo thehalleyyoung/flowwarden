@@ -30,10 +30,82 @@ import json
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Generator, Iterable, Iterator, TextIO
 
 from .labels import Label, LabelSet
 from .provenance.graph import ProvenanceGraph, ProvenanceNode, ProvenanceEdge
+
+
+class RunLogReader:
+    """Streaming iterator over a JSONL run-log file.
+
+    Opens the file lazily and yields one parsed dict per line, skipping blank
+    lines. Must be used as a context manager; iterating outside a ``with``
+    block raises :exc:`RuntimeError`.
+
+    Parameters
+    ----------
+    path : str | Path
+        Path to the JSONL run-log file.
+
+    Examples
+    --------
+    >>> with RunLogReader("run.jsonl") as reader:
+    ...     for event in reader:
+    ...         print(event["event"])
+    """
+
+    def __init__(self, path: str | Path) -> None:
+        self._path = Path(path)
+        self._fh: TextIO | None = None
+        self._entered = False
+
+    def __enter__(self) -> "RunLogReader":
+        self._fh = self._path.open("r", encoding="utf-8")
+        self._entered = True
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        if self._fh is not None:
+            self._fh.close()
+            self._fh = None
+
+    def __iter__(self) -> Iterator[dict[str, Any]]:
+        if not self._entered or self._fh is None:
+            raise RuntimeError(
+                "RunLogReader must be used as a context manager: "
+                "`with RunLogReader(path) as reader:`"
+            )
+        for lineno, raw in enumerate(self._fh, 1):
+            raw = raw.strip()
+            if not raw:
+                continue
+            try:
+                yield json.loads(raw)
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    f"malformed run-log line {lineno} in {self._path}: {exc}"
+                ) from exc
+
+
+def iter_runlog_events(path: str | Path) -> Generator[dict[str, Any], None, None]:
+    """Yield structured events from a JSONL run-log without loading it fully.
+
+    Convenience wrapper around :class:`RunLogReader` for use in simple
+    single-pass pipelines such as ``flowwarden redactions``.
+
+    Parameters
+    ----------
+    path : str | Path
+        Path to the JSONL run-log file.
+
+    Yields
+    ------
+    dict[str, Any]
+        One parsed event dict per non-blank line.
+    """
+    with RunLogReader(path) as reader:
+        yield from reader
 
 
 @dataclass
@@ -62,13 +134,7 @@ class RunLog:
 
     @classmethod
     def read(cls, path: str | Path) -> "RunLog":
-        events: list[dict[str, Any]] = []
-        for raw in Path(path).read_text(encoding="utf-8").splitlines():
-            raw = raw.strip()
-            if not raw:
-                continue
-            events.append(json.loads(raw))
-        return cls(events=events)
+        return cls(events=list(iter_runlog_events(path)))
 
     def run_id(self) -> str:
         for ev in self.events:

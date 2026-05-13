@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/comet_sigma/l1_runtime_projection.py
+# hypothesis_version: 6.148.7
+
+[1.0, 10.0, 60.0, 600.0, '10m', '10s', '1m', '1s', 'AGGREGATE_NAMES', 'L1', 'STANDARD_WINDOWS', 'TemporalProjection', 'WINDOW_10M', 'WINDOW_10S', 'WINDOW_1M', 'WINDOW_1S', 'WindowProjection', 'WindowSpec', 'aggregate_names', 'aggregates', 'base_features', 'events_observed', 'feature', 'id', 'label', 'now', 'projections', 'run_id', 'seconds', 'window', 'windows']

@@ -1,0 +1,77 @@
+{
+  "expected": {
+    "canonical": {
+      "config": [],
+      "rules": [
+        {
+          "kind": "forbid",
+          "label": {
+            "attrs": {},
+            "name": "pii",
+            "op": "atom"
+          },
+          "line": 1,
+          "raw": "forbid label(pii) flow_to tool(send_email).",
+          "sink": {
+            "kind": "tool",
+            "pattern": "send_email"
+          }
+        },
+        {
+          "kind": "allow",
+          "label": {
+            "attrs": {},
+            "name": "public",
+            "op": "atom"
+          },
+          "line": 2,
+          "raw": "allow label(public) flow_to tool(*).",
+          "sink": {
+            "kind": "tool",
+            "pattern": "*"
+          }
+        },
+        {
+          "kind": "redact",
+          "label": {
+            "attrs": {},
+            "name": "secret",
+            "op": "atom"
+          },
+          "line": 3,
+          "raw": "redact label(secret) flow_to tool(send_email).",
+          "sink": {
+            "kind": "tool",
+            "pattern": "send_email"
+          }
+        },
+        {
+          "kind": "require",
+          "line": 4,
+          "raw": "require attestation(signed=true) at sink(audit_export).",
+          "requirement": "attestation_signed",
+          "requirement_arg": true,
+          "sink": {
+            "kind": "sink",
+            "pattern": "audit_export"
+          }
+        }
+      ],
+      "spec_kind": "fw-ifc/policy-ir",
+      "spec_version": "fw-ifc-v0.1-draft",
+      "temporal_rules": [],
+      "version": "v1"
+    },
+    "canonical_json": "{\"config\":[],\"rules\":[{\"kind\":\"forbid\",\"label\":{\"attrs\":{},\"name\":\"pii\",\"op\":\"atom\"},\"line\":1,\"raw\":\"forbid label(pii) flow_to tool(send_email).\",\"sink\":{\"kind\":\"tool\",\"pattern\":\"send_email\"}},{\"kind\":\"allow\",\"label\":{\"attrs\":{},\"name\":\"public\",\"op\":\"atom\"},\"line\":2,\"raw\":\"allow label(public) flow_to tool(*).\",\"sink\":{\"kind\":\"tool\",\"pattern\":\"*\"}},{\"kind\":\"redact\",\"label\":{\"attrs\":{},\"name\":\"secret\",\"op\":\"atom\"},\"line\":3,\"raw\":\"redact label(secret) flow_to tool(send_email).\",\"sink\":{\"kind\":\"tool\",\"pattern\":\"send_email\"}},{\"kind\":\"require\",\"line\":4,\"raw\":\"require attestation(signed=true) at sink(audit_export).\",\"requirement\":\"attestation_signed\",\"requirement_arg\":true,\"sink\":{\"kind\":\"sink\",\"pattern\":\"audit_export\"}}],\"spec_kind\":\"fw-ifc/policy-ir\",\"spec_version\":\"fw-ifc-v0.1-draft\",\"temporal_rules\":[],\"version\":\"v1\"}",
+    "digest_sha256": "030494ee6d04cb36e85bed2531ee67c687a947667ff6776a41c6872af2ac0148"
+  },
+  "inputs": {
+    "fw_source": "forbid label(pii) flow_to tool(send_email).\nallow label(public) flow_to tool(*).\nredact label(secret) flow_to tool(send_email).\nrequire attestation(signed=true) at sink(audit_export).\n"
+  },
+  "meta": {
+    "description": "One rule of each parser-level FW-IFC rule_kind (forbid/allow/redact/require). 'audit' is in the spec rule_kinds list but is currently emitted via attestation-side logic, not the .fw parser surface. Pins decision token names and the per-rule IR shape.",
+    "kind": "policy-ir",
+    "name": "02-policy-each-rule-kind",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

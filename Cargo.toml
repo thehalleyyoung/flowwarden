@@ -1,0 +1,43 @@
+# Top-level Cargo workspace for flowwarden.
+#
+# Members:
+#   flowwarden-core/crates/*   — pure Rust library crates (labels, markers,
+#                                policy, attestation, FFI, pyo3 binding, wasm)
+#   flowwarden-proxy           — `fwd` policy-enforcement sidecar proxy
+#
+# Excluded:
+#   flowwarden-core/fuzz       — declares its own `[workspace]` so it can use
+#                                cargo-fuzz with nightly without affecting the
+#                                stable workspace.
+#
+# Run `cargo check --workspace` from repo root to verify all crates are wired.
+
+[workspace]
+resolver = "2"
+members = [
+    "flowwarden-core/crates/fw_labels",
+    "flowwarden-core/crates/fw_markers",
+    "flowwarden-core/crates/fw_policy",
+    "flowwarden-core/crates/fw_attest",
+    "flowwarden-core/crates/fw_ffi",
+    "flowwarden-core/crates/fw_pyo3",
+    "flowwarden-core/crates/fw_wasm",
+    "flowwarden-proxy",
+]
+exclude = [
+    "flowwarden-core/fuzz",
+]
+
+# Workspace-level shared dependency versions.  Individual crates inherit these
+# via `dep = { workspace = true }` so bumping a version only needs one edit.
+[workspace.dependencies]
+serde       = { version = "1", features = ["derive"] }
+serde_json  = "1"
+pyo3        = { version = "0.22", features = ["extension-module", "abi3-py310"] }
+
+# fw_* path deps so crates can share versions declared once here.
+fw_labels  = { path = "flowwarden-core/crates/fw_labels" }
+fw_markers = { path = "flowwarden-core/crates/fw_markers" }
+fw_policy  = { path = "flowwarden-core/crates/fw_policy" }
+fw_attest  = { path = "flowwarden-core/crates/fw_attest" }
+fw_ffi     = { path = "flowwarden-core/crates/fw_ffi" }

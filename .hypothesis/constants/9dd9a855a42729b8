@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/haystack.py
+# hypothesis_version: 6.148.7
+
+['answer', 'answers', 'data', 'documents', 'haystack', 'query', 'ranked_documents', 'replies', 'retrieved_documents', 'retriever', 'run']

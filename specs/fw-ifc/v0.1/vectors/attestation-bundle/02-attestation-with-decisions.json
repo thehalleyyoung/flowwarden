@@ -1,0 +1,72 @@
+{
+  "expected": {
+    "canonical": {
+      "label_inheritance": [
+        {
+          "labels": [
+            "pii@confidential"
+          ],
+          "node_id": "n1"
+        },
+        {
+          "labels": [
+            "pii@confidential",
+            "audit@internal"
+          ],
+          "node_id": "n2"
+        }
+      ],
+      "policy_decisions": [
+        {
+          "decision": "FORBID",
+          "node_id": "n2",
+          "rule": "forbid label(pii) flow_to tool(send_email)"
+        }
+      ],
+      "policy_version": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "provenance_graph_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "response_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "run_id": "run-0002",
+      "schema": "cyclonedx-ai/1.0-flowwarden",
+      "sig": "",
+      "signature_chain": [],
+      "signer": "ed25519:test-key-id",
+      "spec_kind": "fw-ifc/attestation-bundle",
+      "spec_version": "fw-ifc-v0.1-draft"
+    },
+    "canonical_json": "{\"label_inheritance\":[{\"labels\":[\"pii@confidential\"],\"node_id\":\"n1\"},{\"labels\":[\"pii@confidential\",\"audit@internal\"],\"node_id\":\"n2\"}],\"policy_decisions\":[{\"decision\":\"FORBID\",\"node_id\":\"n2\",\"rule\":\"forbid label(pii) flow_to tool(send_email)\"}],\"policy_version\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"provenance_graph_hash\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"response_hash\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"run_id\":\"run-0002\",\"schema\":\"cyclonedx-ai/1.0-flowwarden\",\"sig\":\"\",\"signature_chain\":[],\"signer\":\"ed25519:test-key-id\",\"spec_kind\":\"fw-ifc/attestation-bundle\",\"spec_version\":\"fw-ifc-v0.1-draft\"}",
+    "digest_sha256": "b9ace269b053141f2756f4da5fcb8b6d7151c55beb6afe871bc3a2b9db6c96bf"
+  },
+  "inputs": {
+    "label_inheritance": [
+      {
+        "labels": [
+          "pii@confidential"
+        ],
+        "node_id": "n1"
+      },
+      {
+        "labels": [
+          "pii@confidential",
+          "audit@internal"
+        ],
+        "node_id": "n2"
+      }
+    ],
+    "policy_decisions": [
+      {
+        "decision": "FORBID",
+        "node_id": "n2",
+        "rule": "forbid label(pii) flow_to tool(send_email)"
+      }
+    ],
+    "run_id": "run-0002",
+    "signer": "ed25519:test-key-id"
+  },
+  "meta": {
+    "description": "ProvenanceAttestation with label_inheritance and policy_decisions populated; ``signer`` set but unsigned (sig=''). Pins the canonical shape of nested decision records.",
+    "kind": "attestation-bundle",
+    "name": "02-attestation-with-decisions",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

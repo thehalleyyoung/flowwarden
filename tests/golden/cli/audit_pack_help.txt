@@ -1,0 +1,16 @@
+usage: flowwarden audit-pack [-h] [--output OUTPUT] [--key KEY] [--verify]
+                             [--allow-missing-attestations]
+                             log_dir
+
+bundle logs/attestations into an audit pack
+
+positional arguments:
+  log_dir               directory containing run logs and attestations
+
+options:
+  -h, --help            show this help message and exit
+  --output, -o OUTPUT   output tarball path (default:
+                        <log_dir>/audit_pack.tar.gz)
+  --key KEY
+  --verify
+  --allow-missing-attestations

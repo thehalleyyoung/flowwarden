@@ -1,0 +1,68 @@
+{
+  "events": [
+    {
+      "event": "run_start",
+      "policy_version": "starter.fw@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "run_id": "golden-run-001",
+      "ts": 1700000000.0
+    },
+    {
+      "event": "tool_call",
+      "labels_in": [],
+      "labels_out": [
+        "pii"
+      ],
+      "name": "fetch_user_record",
+      "node_id": "n1",
+      "policy_decision": "ALLOW",
+      "result_preview": "User record for customer c-42",
+      "step": 1,
+      "ts": 1700000001.0
+    },
+    {
+      "event": "llm_call",
+      "labels_in": [
+        "pii"
+      ],
+      "labels_out": [
+        "pii"
+      ],
+      "markers_in": [
+        "span-1"
+      ],
+      "markers_out": [
+        "span-1"
+      ],
+      "model": "gpt-4o",
+      "node_id": "n2",
+      "step": 2,
+      "ts": 1700000002.0
+    },
+    {
+      "decision": "FORBID",
+      "event": "decision",
+      "fired": true,
+      "rule": "forbid label(pii) flow_to sink(send_email)",
+      "rule_line": 3,
+      "step": 3,
+      "ts": 1700000003.0
+    },
+    {
+      "event": "violation",
+      "labels": [
+        "pii"
+      ],
+      "rule_line": 3,
+      "sink": "send_email",
+      "step": 3,
+      "ts": 1700000003.1
+    },
+    {
+      "event": "run_end",
+      "graph_hash": "sha256:e802af2258960a9fe50fb815aeccf9886a95029795af47b9f65dcc4481e206d9",
+      "response_text": "I cannot send the user record via email.",
+      "run_id": "golden-run-001",
+      "ts": 1700000004.0
+    }
+  ]
+}

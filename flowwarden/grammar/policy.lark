@@ -1,0 +1,193 @@
+// flowwarden Policy DSL — Lark grammar (v1)
+//
+// This grammar is the canonical source of truth for the surface
+// syntax of the .fw policy DSL. It supersedes the regex tokenizer +
+// hand-rolled recursive-descent parser that previously lived in
+// ``flowwarden/policy.py``.
+//
+// Grammar shape mirrors the v1 BNF documented in policy.py:
+//
+//   program        := { statement ('.' | EOL) } EOF
+//   statement      := flow_rule | require_rule | config_rule
+//   flow_rule      := ('forbid' | 'allow' | 'redact')
+//                     label_expr 'flow_to' sink_pred
+//                     [ 'where' condition ]
+//                     [ 'if' propagate_expr ]
+//   require_rule   := 'require' ( provenance_req | attestation_req
+//                                | temporal_req )
+//   config_rule    := 'config' IDENT '=' (NUMBER | STRING)
+//                     [ 'for' 'task' '(' STRING ')' ]
+//
+// Keywords are case-insensitive (matching the legacy tokenizer).
+// Comments start with '#' and run to end-of-line. A '.' separates
+// statements but is optional at end-of-input/before EOF.
+
+start: statement*
+
+statement: (flow_rule | require_rule | config_rule) DOT?
+
+DOT: "."
+
+// ---------------------------------------------------------------
+// Flow rules
+// ---------------------------------------------------------------
+
+flow_rule: flow_kind label_expr FLOW_TO sink_pred flow_clause*
+flow_kind: FORBID | ALLOW | REDACT
+flow_clause: where_clause | if_clause
+where_clause: WHERE cond_expr
+if_clause: IF propagate_expr
+
+// ---------------------------------------------------------------
+// Label boolean expressions:  or > and > not > atom
+// ---------------------------------------------------------------
+
+label_expr: or_expr
+or_expr: and_expr (OR and_expr)*
+and_expr: unary (AND unary)*
+unary: NOT unary           -> not_expr
+     | atom
+
+atom: LABEL "(" atom_inner ")"   -> label_atom
+    | "(" label_expr ")"         -> paren
+
+atom_inner: STAR                          -> star_atom
+          | NAME                          -> bare_atom
+          | NAME "=" attr_value           -> kv_atom
+
+attr_value: STRING -> str_val
+          | NAME   -> ident_val
+          | NUMBER -> num_val
+
+// ---------------------------------------------------------------
+// Sinks
+// ---------------------------------------------------------------
+
+sink_pred: sink_kind "(" sink_name ")"
+sink_kind: SINK | TOOL | LLM_CALL
+sink_name: STAR        -> star_name
+         | NAME STAR?  -> prefix_name
+
+// ---------------------------------------------------------------
+// Conditions
+// ---------------------------------------------------------------
+//
+// Step 49: ``where`` accepts arbitrary boolean compositions of
+// atomic predicates so that label-attribute predicates can be
+// combined with context-attribute predicates (e.g.
+// ``where label.tenant != tool.tenant and tool.zone in ["prod"]``).
+// Precedence mirrors the label-expression operators: or < and < not.
+
+cond_expr: cond_or
+cond_or: cond_and (OR cond_and)*
+cond_and: cond_not (AND cond_not)*
+cond_not: NOT cond_not                  -> cond_not_expr
+        | cond_atom
+cond_atom: "(" cond_expr ")"            -> cond_paren
+         | condition                    -> cond_leaf
+
+condition: condition_lhs cond_op rhs
+condition_lhs: NAME -> lhs_name
+             | DOTTED_IDENT -> lhs_dotted
+cond_op: EQ | NE | LE | GE | LT | GT
+       | IN                 -> op_in
+       | NOT IN             -> op_not_in
+
+rhs: STRING                                 -> rhs_str
+   | NUMBER                                 -> rhs_num
+   | "[" "]"                                -> rhs_empty_list
+   | "[" list_item ("," list_item)* "]"     -> rhs_list
+
+list_item: STRING -> li_str
+         | NUMBER -> li_num
+         | NAME   -> li_ident
+
+// ---------------------------------------------------------------
+// Propagate clause
+// ---------------------------------------------------------------
+
+propagate_expr: PROPAGATE "(" LABEL "=" NAME ")" TO_OUTPUT?
+
+// ---------------------------------------------------------------
+// Require / temporal
+// ---------------------------------------------------------------
+
+require_rule: REQUIRE (provenance_req | attestation_req | temporal_req)
+provenance_req: PROVENANCE_COVERAGE "(" NUMBER ")" AT sink_pred
+attestation_req: ATTESTATION "(" SIGNED "=" BOOL ")" AT sink_pred
+temporal_req: event_pred BEFORE sink_pred when_clause?
+when_clause: WHEN event_pred PRECEDED
+
+event_pred: sink_pred -> event_sink
+          | NAME      -> event_name
+
+// ---------------------------------------------------------------
+// Config
+// ---------------------------------------------------------------
+
+config_rule: CONFIG NAME "=" config_val for_task?
+config_val: NUMBER -> cfg_num
+          | STRING -> cfg_str
+for_task: FOR TASK "(" STRING ")"
+
+// ---------------------------------------------------------------
+// Keywords (case-insensitive). Higher priority than NAME so they
+// win the ambiguity with the identifier terminal.
+// ---------------------------------------------------------------
+
+FORBID.5:               "forbid"i
+ALLOW.5:                "allow"i
+REDACT.5:               "redact"i
+REQUIRE.5:              "require"i
+CONFIG.5:               "config"i
+LABEL.5:                "label"i
+SINK.5:                 "sink"i
+TOOL.5:                 "tool"i
+LLM_CALL.5:             "llm_call"i
+FLOW_TO.5:              "flow_to"i
+WHERE.5:                "where"i
+AT.5:                   "at"i
+FOR.5:                  "for"i
+TASK.5:                 "task"i
+AND.5:                  "and"i
+OR.5:                   "or"i
+NOT.5:                  "not"i
+IN.5:                   "in"i
+IF.5:                   "if"i
+PROPAGATE.5:            "propagate"i
+TO_OUTPUT.5:            "to_output"i
+PROVENANCE_COVERAGE.5:  "provenance_coverage"i
+ATTESTATION.5:          "attestation"i
+SIGNED.5:               "signed"i
+BEFORE.5:               "before"i
+WHEN.5:                 "when"i
+PRECEDED.5:             "preceded"i
+BOOL.5:                 ("true"i | "false"i)
+
+// ---------------------------------------------------------------
+// Operators & literals
+// ---------------------------------------------------------------
+
+EQ: "=="
+NE: "!="
+LE: "<="
+GE: ">="
+LT: "<"
+GT: ">"
+STAR: "*"
+
+NUMBER: /-?\d+(\.\d+)?/
+STRING: /"[^"\n]*"/
+
+// IDENT family. NAME matches a single identifier, DOTTED_IDENT
+// matches one-or-more dot-joined identifiers (used as condition
+// LHS only). DOTTED_IDENT has slightly higher priority so that
+// e.g. ``tool.tenant`` is preferred to ``tool`` ``.`` ``tenant``.
+NAME: /[A-Za-z_][A-Za-z0-9_-]*/
+DOTTED_IDENT.2: /[A-Za-z_][A-Za-z0-9_-]*(\.[A-Za-z_][A-Za-z0-9_-]*)+/
+
+COMMENT: /\#[^\n]*/
+
+%import common.WS
+%ignore WS
+%ignore COMMENT

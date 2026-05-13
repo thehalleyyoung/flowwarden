@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/policy_print.py
+# hypothesis_version: 6.148.7
+
+['"', "'", '*', ',', ', ', '.', '[', ']', 'allow', 'and', 'at', 'attestation', 'attestation_signed', 'before', 'config', 'event', 'false', 'flow_to', 'for', 'forbid', 'if', 'in', 'label', 'llm_call', 'not', 'or', 'preceded', 'propagate', 'provenance_coverage', 'redact', 'require', 'signed', 'sink', 'task', 'to_output', 'tool', 'true', 'unparse_policy', 'when', 'where']

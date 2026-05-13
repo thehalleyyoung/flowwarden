@@ -1,0 +1,10 @@
+metric,value_ms
+n_nodes,100
+n_rules,2
+n_iterations,2000
+p50_ms,0.0573
+p95_ms,0.0630
+p99_ms,0.0750
+max_ms,0.0877
+budget_ms,1.0
+status,PASS

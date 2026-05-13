@@ -1,0 +1,69 @@
+# flowwarden @tool decorator -- user-visible API snapshot
+# This file is a golden snapshot. Update intentionally with
+# UPDATE_GOLDENS=1 pytest tests/test_tool_decorator_api_golden.py
+
+## flowwarden.tool factory
+tool(*, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None, name: 'str | None' = None, tenant: 'str | None' = None) -> "'Callable[[Callable[..., Any]], Callable[..., Any]]'"
+
+## Wrapper attributes exposed on a @tool-decorated callable
+- __doc__
+- __flowwarden_tool__
+- __module__
+- __name__
+- __qualname__
+- __wrapped__
+- declared_labels
+
+## type(_snap.__flowwarden_tool__)
+ToolSpec
+
+## ToolSpec public members
+- accepted_labels
+- declared_labels
+- expected_violations
+- labels_for_result
+- qualname
+- returns
+
+## ToolSpec fields (dataclass)
+- name
+- fn
+- returns
+- accepts
+- qualname
+
+## ToolSpec method signatures
+ToolSpec.declared_labels(self) -> 'DeclaredLabels'
+ToolSpec.labels_for_result(self, args: 'tuple[Any, ...]', kwargs: 'dict[str, Any]', result: 'Any') -> 'LabelSet'
+ToolSpec.accepted_labels(self, arg: 'str') -> 'LabelSet'
+
+## ToolResult public members
+- bound_signature
+- get
+- items
+- keys
+- values
+
+## ToolResult fields (dataclass-style)
+- args
+- kwargs
+- result
+- bound_signature
+
+## DeclaredLabels public members
+- names
+- returns_is_dynamic
+- tenant
+
+## DeclaredLabels fields
+- returns
+- accepts
+- returns_is_dynamic
+
+## Top-level re-exports relevant to @tool
+- flowwarden.DeclaredLabels
+- flowwarden.ToolResult
+- flowwarden.ToolSpec
+- flowwarden.get_tool_registry
+- flowwarden.tool
+

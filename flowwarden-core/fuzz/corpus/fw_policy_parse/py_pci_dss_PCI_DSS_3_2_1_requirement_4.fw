@@ -1,0 +1,19 @@
+# PCI-DSS v3.2.1 Requirement 4 — Encrypt Transmission of CHD Across Public Networks
+#
+# Cardholder data (CHD) flowing to network sinks must be carried via
+# a tls-encrypted transport (recorded as `tls_encrypted` propagation
+# attribute) and a strong-cryptography check must precede the network
+# transmission.
+
+forbid label(chd)            flow_to tool(http_*).
+forbid label(chd)            flow_to tool(send_*).
+forbid label(chd)            flow_to tool(webhook_*).
+forbid label(chd)            flow_to tool(broker_publish).
+forbid label(chd)            flow_to llm_call(*).
+
+# Strong-crypto attestation must precede network egress of CHD.
+require strong_crypto_check  before tool(http_post).
+require strong_crypto_check  before tool(broker_publish).
+require tls_handshake        before tool(http_post).
+
+forbid label(chd)            flow_to sink(external).

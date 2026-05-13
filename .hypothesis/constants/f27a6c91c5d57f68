@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/canonical.py
+# hypothesis_version: 6.148.7
+
+[0.0, 1.0, 1000000, '%Y-%m-%dT%H:%M:%SZ', 'FW_IFC_SPEC_VERSION', 'PPM_SCALE', 'attrs', 'body', 'canonical_json_dumps', 'canonical_json_loads', 'canonical_label', 'canonical_label_set', 'canonical_policy', 'canonical_rfc3339', 'confidence_ppm', 'end', 'float_to_ppm', 'fw-ifc/policy-ir', 'id', 'inner', 'label_digest', 'label_inheritance', 'label_set_digest', 'labels', 'level', 'mac', 'marker_span_digest', 'name', 'policy_decisions', 'policy_digest', 'policy_version', 'ppm_to_float', 'response_hash', 'role', 'run_id', 'schema', 'sig', 'signature_chain', 'signer', 'spec_kind', 'spec_version', 'start', 'to_canonical_dict', 'to_canonical_json', 'utf-8']

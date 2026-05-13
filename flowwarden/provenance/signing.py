@@ -135,10 +135,12 @@ class SignerKey:
         return cls.generate(seed)
 
     def to_keyfile(self, path: str | os.PathLike) -> None:
+        from datetime import datetime, timezone
         body = {
             "alg": "ed25519",
             "seed_hex": self.seed.hex(),
             "did": self.did,
+            "created_at": datetime.now(tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(body, fh, indent=2)

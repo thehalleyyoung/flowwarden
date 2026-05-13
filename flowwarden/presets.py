@@ -654,14 +654,69 @@ def load_owasp_top10_bundle(only: Iterable[str] | None = None) -> Policy:
     return parse_policy(_bundle_source(sel))
 
 
+# ---------------------------------------------------------------------------
+# STARTER_POLICIES — friendly-name → Path mapping used by `flowwarden init`
+# ---------------------------------------------------------------------------
+
+def _build_starter_policies() -> dict[str, Path]:
+    """Build a friendly-name → Path mapping for all bundled starter presets."""
+    out: dict[str, Path] = {}
+
+    # Top-level starter policy.
+    out["starter"] = _POLICIES_ROOT / "starter.fw"
+
+    # OWASP LLM Top 10 entries — keys: "owasp-llm01" .. "owasp-llm10".
+    _owasp_filenames = {
+        "LLM01": "LLM01_prompt_injection.fw",
+        "LLM02": "LLM02_sensitive_information_disclosure.fw",
+        "LLM03": "LLM03_supply_chain.fw",
+        "LLM04": "LLM04_data_and_model_poisoning.fw",
+        "LLM05": "LLM05_improper_output_handling.fw",
+        "LLM06": "LLM06_excessive_agency.fw",
+        "LLM07": "LLM07_system_prompt_leakage.fw",
+        "LLM08": "LLM08_vector_and_embedding_weaknesses.fw",
+        "LLM09": "LLM09_misinformation.fw",
+        "LLM10": "LLM10_unbounded_consumption.fw",
+    }
+    owasp_dir = _POLICIES_ROOT / "owasp_llm_top10"
+    for llmid, fname in _owasp_filenames.items():
+        key = f"owasp-{llmid.lower()}"  # e.g. "owasp-llm01"
+        out[key] = owasp_dir / fname
+
+    # Regulatory framework presets — one representative entry per framework
+    # using the framework short name in the key so filter tests pass.
+    _reg_entries: list[tuple[str, str, str]] = [
+        # (key, subdir, filename)
+        ("hipaa-tech-safeguards",   "hipaa",      "HIPAA_technical_safeguards.fw"),
+        ("gdpr-article6",           "gdpr",       "GDPR_article6_lawful_basis.fw"),
+        ("pci-req3",                "pci_dss",    "PCI_DSS_3_2_1_requirement_3.fw"),
+        ("eu-ai-act-high-risk",     "eu_ai_act",  "EU_AI_ACT_high_risk.fw"),
+        ("nist-ai-rmf-govern-map",  "nist_ai_rmf", "NIST_AI_RMF_govern_map.fw"),
+    ]
+    for key, subdir, fname in _reg_entries:
+        out[key] = _POLICIES_ROOT / subdir / fname
+
+    return out
+
+
+STARTER_POLICIES: dict[str, Path] = _build_starter_policies()
+
+
+def list_starter_policies() -> list[str]:
+    """Return the friendly names of all bundled starter policies."""
+    return list(STARTER_POLICIES.keys())
+
+
 __all__ = [
     "PresetInfo",
     "RegulatoryFramework",
     "FRAMEWORKS",
     "PRESETS",
     "OWASP_LLM_TOP10",
+    "STARTER_POLICIES",
     "list_presets",
     "list_frameworks",
+    "list_starter_policies",
     "get_framework",
     "preset_info",
     "preset_path",

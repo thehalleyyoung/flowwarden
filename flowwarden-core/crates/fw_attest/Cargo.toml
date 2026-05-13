@@ -1,0 +1,12 @@
+[package]
+name        = "fw_attest"
+version     = "0.0.1"
+edition     = "2021"
+license     = "Apache-2.0"
+description = "Attestation primitives (Ed25519 signing/verification) for flowwarden."
+
+[lib]
+name = "fw_attest"
+
+[dev-dependencies]
+serde_json  = { workspace = true }

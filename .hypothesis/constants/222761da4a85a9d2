@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/examples/05-regulator-attestation-pack.py
+# hypothesis_version: 6.148.7
+
+[b'regulator-shared-key', ' -', '...', 'Pack written to:', '__main__', 'attestation_path', 'c-101', 'c-102', 'c-103', 'confidential', 'customer', 'expected_violation', 'flowwarden-attest-', 'graph_hash', 'id', 'internal', 'out_dir', 'pack', 'payload', 'pii', 'policy', 'policy.fw@2026-Q1', 'response_hash', 'runlog_path', 'sha256:deadbeef', 'tamper_rejected_all', 'title', 'verified_all']

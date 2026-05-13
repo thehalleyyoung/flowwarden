@@ -1,0 +1,12 @@
+[package]
+name        = "fw_policy"
+version     = "0.0.1"
+edition     = "2021"
+license     = "Apache-2.0"
+description = "Policy DSL parser and evaluator for flowwarden."
+
+[lib]
+name = "fw_policy"
+
+[dependencies]
+fw_labels = { workspace = true }

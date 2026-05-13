@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/vllm.py
+# hypothesis_version: 6.148.7
+
+['/', 'Authorization', 'content', 'generate', 'input', 'k', 'messages', 'model', 'outputs', 'query', 'ragdoctor_sources', 'role', 'text', 'transport', 'user', 'vllm']

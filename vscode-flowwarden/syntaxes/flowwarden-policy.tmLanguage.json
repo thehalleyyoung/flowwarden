@@ -1,0 +1,197 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "flowwarden Policy",
+  "scopeName": "source.fw",
+  "fileTypes": ["fw"],
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#flow-rule" },
+    { "include": "#require-rule" },
+    { "include": "#config-rule" },
+    { "include": "#string" },
+    { "include": "#number" },
+    { "include": "#boolean" },
+    { "include": "#operator" },
+    { "include": "#punctuation" },
+    { "include": "#sink-call" },
+    { "include": "#label-call" },
+    { "include": "#dotted-ident" },
+    { "include": "#identifier" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.number-sign.fw",
+      "match": "#.*$"
+    },
+
+    "flow-rule": {
+      "patterns": [
+        {
+          "name": "keyword.control.flow.fw",
+          "match": "\\b(forbid|allow|redact)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.flow.fw" }
+          }
+        },
+        {
+          "name": "keyword.operator.flow-to.fw",
+          "match": "\\bflow_to\\b"
+        },
+        {
+          "name": "keyword.control.where.fw",
+          "match": "\\bwhere\\b"
+        },
+        {
+          "name": "keyword.control.if.fw",
+          "match": "\\bif\\b"
+        },
+        {
+          "name": "keyword.operator.propagate.fw",
+          "match": "\\b(propagate|to_output)\\b"
+        }
+      ]
+    },
+
+    "require-rule": {
+      "patterns": [
+        {
+          "name": "keyword.control.require.fw",
+          "match": "\\brequire\\b"
+        },
+        {
+          "name": "support.function.builtin.fw",
+          "match": "\\b(provenance_coverage|attestation)\\b"
+        },
+        {
+          "name": "keyword.operator.at.fw",
+          "match": "\\bat\\b"
+        },
+        {
+          "name": "keyword.operator.before.fw",
+          "match": "\\b(before|when|preceded)\\b"
+        },
+        {
+          "name": "variable.language.signed.fw",
+          "match": "\\bsigned\\b"
+        }
+      ]
+    },
+
+    "config-rule": {
+      "patterns": [
+        {
+          "name": "keyword.other.config.fw",
+          "match": "\\bconfig\\b"
+        },
+        {
+          "name": "keyword.operator.for-task.fw",
+          "match": "\\b(for|task)\\b"
+        }
+      ]
+    },
+
+    "sink-call": {
+      "name": "meta.sink-call.fw",
+      "match": "\\b(tool|sink|llm_call)\\s*(\\()([^)]*)(\\))",
+      "captures": {
+        "1": { "name": "support.class.sink-type.fw" },
+        "2": { "name": "punctuation.brackets.open.fw" },
+        "3": { "name": "entity.name.function.sink.fw" },
+        "4": { "name": "punctuation.brackets.close.fw" }
+      }
+    },
+
+    "label-call": {
+      "name": "meta.label-call.fw",
+      "match": "\\b(label)\\s*(\\()([^)]*)(\\))",
+      "captures": {
+        "1": { "name": "support.class.label.fw" },
+        "2": { "name": "punctuation.brackets.open.fw" },
+        "3": { "name": "variable.other.label-name.fw" },
+        "4": { "name": "punctuation.brackets.close.fw" }
+      }
+    },
+
+    "boolean": {
+      "name": "constant.language.boolean.fw",
+      "match": "\\b(true|false)\\b"
+    },
+
+    "string": {
+      "name": "string.quoted.double.fw",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.fw",
+          "match": "\\\\."
+        }
+      ]
+    },
+
+    "number": {
+      "name": "constant.numeric.fw",
+      "match": "-?\\b\\d+(\\.\\d+)?\\b"
+    },
+
+    "operator": {
+      "patterns": [
+        {
+          "name": "keyword.operator.comparison.fw",
+          "match": "(==|!=|<=|>=|<|>)"
+        },
+        {
+          "name": "keyword.operator.assignment.fw",
+          "match": "(?<![=!<>])=(?!=)"
+        },
+        {
+          "name": "keyword.operator.logical.fw",
+          "match": "\\b(and|or|not|in)\\b"
+        },
+        {
+          "name": "keyword.operator.wildcard.fw",
+          "match": "\\*"
+        }
+      ]
+    },
+
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.terminator.statement.fw",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.separator.comma.fw",
+          "match": ","
+        },
+        {
+          "name": "punctuation.brackets.open.fw",
+          "match": "\\("
+        },
+        {
+          "name": "punctuation.brackets.close.fw",
+          "match": "\\)"
+        },
+        {
+          "name": "punctuation.brackets.square.open.fw",
+          "match": "\\["
+        },
+        {
+          "name": "punctuation.brackets.square.close.fw",
+          "match": "\\]"
+        }
+      ]
+    },
+
+    "dotted-ident": {
+      "name": "variable.other.property.fw",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_-]*\\b"
+    },
+
+    "identifier": {
+      "name": "variable.other.fw",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_-]*\\b"
+    }
+  }
+}

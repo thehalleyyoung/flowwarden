@@ -1,0 +1,252 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flowwarden.dev/specs/fw-ifc/v1/schemas/policy_dsl.schema.json",
+  "title": "Flowwarden Policy DSL AST v1",
+  "description": "Wire format v1 for the machine-readable JSON representation of a parsed flowwarden policy (.fw) file, as produced by Policy.to_dict(). Stable across the v1 series; additive changes only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "rules", "config", "temporal_rules"],
+  "properties": {
+    "version": {
+      "type": "string",
+      "description": "Policy format version. Always 'v1' for current policies.",
+      "minLength": 1
+    },
+    "rules": {
+      "type": "array",
+      "description": "Flow rules and requirement rules parsed from the policy source.",
+      "items": { "$ref": "#/$defs/Rule" }
+    },
+    "config": {
+      "type": "array",
+      "description": "Configuration entries (key=value pairs) parsed from the policy source.",
+      "items": { "$ref": "#/$defs/ConfigEntry" }
+    },
+    "temporal_rules": {
+      "type": "array",
+      "description": "Temporal ordering rules (require A before B) parsed from the policy source.",
+      "items": { "$ref": "#/$defs/TemporalRule" }
+    }
+  },
+  "$defs": {
+    "SinkPredicate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "pattern"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["sink", "tool", "llm_call"],
+          "description": "The category of sink this predicate matches."
+        },
+        "pattern": {
+          "type": "string",
+          "description": "Glob-style name pattern for the sink (e.g. 'send_email' or '*').",
+          "minLength": 1
+        }
+      }
+    },
+    "LabelExpr": {
+      "description": "A boolean-algebra label predicate (atom, and, or, not).",
+      "oneOf": [
+        { "$ref": "#/$defs/AtomLabel" },
+        { "$ref": "#/$defs/AndExpr" },
+        { "$ref": "#/$defs/OrExpr" },
+        { "$ref": "#/$defs/NotExpr" }
+      ]
+    },
+    "AtomLabel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "name", "attrs"],
+      "properties": {
+        "op": { "type": "string", "const": "atom" },
+        "name": {
+          "type": "string",
+          "description": "Label name or '*' for wildcard.",
+          "minLength": 1
+        },
+        "attrs": {
+          "type": "object",
+          "description": "Required attribute key=value pairs on the label.",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "AndExpr": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "lhs", "rhs"],
+      "properties": {
+        "op": { "type": "string", "const": "and" },
+        "lhs": { "$ref": "#/$defs/LabelExpr" },
+        "rhs": { "$ref": "#/$defs/LabelExpr" }
+      }
+    },
+    "OrExpr": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "lhs", "rhs"],
+      "properties": {
+        "op": { "type": "string", "const": "or" },
+        "lhs": { "$ref": "#/$defs/LabelExpr" },
+        "rhs": { "$ref": "#/$defs/LabelExpr" }
+      }
+    },
+    "NotExpr": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "expr"],
+      "properties": {
+        "op": { "type": "string", "const": "not" },
+        "expr": { "$ref": "#/$defs/LabelExpr" }
+      }
+    },
+    "Condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "op", "value"],
+      "properties": {
+        "field": {
+          "type": "string",
+          "description": "Dotted field path into the evaluation context (e.g. 'tool.tenant').",
+          "minLength": 1
+        },
+        "op": {
+          "type": "string",
+          "enum": ["==", "!=", "<", "<=", ">", ">=", "in", "not in"],
+          "description": "Comparison operator."
+        },
+        "value": {
+          "description": "RHS of the condition: a string, number, or array of strings.",
+          "oneOf": [
+            { "type": "string" },
+            { "type": "number" },
+            { "type": "array", "items": { "type": "string" } }
+          ]
+        }
+      }
+    },
+    "PropagateExpr": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label_name", "to_output"],
+      "properties": {
+        "label_name": {
+          "type": "string",
+          "description": "Name of the label whose marker must be preserved.",
+          "minLength": 1
+        },
+        "to_output": {
+          "type": "boolean",
+          "description": "Whether the propagation extends to the tool's output."
+        }
+      }
+    },
+    "Rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "sink", "raw", "line"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["forbid", "allow", "redact", "require"],
+          "description": "The rule directive."
+        },
+        "sink": { "$ref": "#/$defs/SinkPredicate" },
+        "raw": {
+          "type": "string",
+          "description": "Original source text of the rule."
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "1-based source line number of the rule (0 if unknown)."
+        },
+        "label": { "$ref": "#/$defs/LabelExpr" },
+        "condition": { "$ref": "#/$defs/Condition" },
+        "propagate": { "$ref": "#/$defs/PropagateExpr" },
+        "requirement": {
+          "type": "string",
+          "description": "For require rules: 'provenance_coverage' or 'attestation_signed'.",
+          "enum": ["provenance_coverage", "attestation_signed"]
+        },
+        "requirement_arg": {
+          "description": "For require rules: numeric threshold or boolean.",
+          "oneOf": [
+            { "type": "number" },
+            { "type": "boolean" },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "ConfigEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "value"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "Configuration key name.",
+          "minLength": 1
+        },
+        "value": {
+          "description": "Configuration value (string or number)."
+        },
+        "task": {
+          "description": "Optional task scope for the config entry.",
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "EventPredicate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "pattern"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "Event category: 'event', 'tool', 'llm_call', or 'sink'."
+        },
+        "pattern": {
+          "type": "string",
+          "description": "Glob-style name pattern for the event.",
+          "minLength": 1
+        }
+      }
+    },
+    "TemporalRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "required_event", "sink", "raw", "line"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "temporal"
+        },
+        "required_event": { "$ref": "#/$defs/EventPredicate" },
+        "sink": { "$ref": "#/$defs/SinkPredicate" },
+        "when_preceded": {
+          "description": "Optional trigger event predicate.",
+          "oneOf": [
+            { "$ref": "#/$defs/EventPredicate" },
+            { "type": "null" }
+          ]
+        },
+        "raw": {
+          "type": "string",
+          "description": "Original source text of the rule."
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "1-based source line number of the rule (0 if unknown)."
+        }
+      }
+    }
+  }
+}

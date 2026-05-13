@@ -7,10 +7,10 @@ and signed CycloneDX-AI attestations.
 The README spec is the ceiling we are climbing toward; this module is
 the load-bearing skeleton that the rest of the milestones extend.
 """
-from .labels import Label, Lattice, LabelSet
-from .tools import tool, ToolSpec, get_tool_registry
+from .labels import Label, Lattice, LabelSet, LEVEL_ORDER, level_rank
+from .tools import tool, ToolSpec, ToolResult, DeclaredLabels, get_tool_registry
 from .runtime import AgentRun, install, FlowViolation, redact_value
-from .sidechannel import Sidechannel, MarkerSpan, embed_markers, parse_markers
+from .sidechannel import Sidechannel, MarkerSpan, embed_markers, parse_markers, extract_all_spans
 from .provenance.graph import ProvenanceGraph, ProvenanceNode, ProvenanceEdge
 from .policy import parse_policy, Policy, Rule, Decision, TemporalRule, EventPredicate
 from .provenance.attestation import (
@@ -18,7 +18,7 @@ from .provenance.attestation import (
     sign_attestation,
     verify_attestation,
 )
-from .runlog import RunLog, ExplainSelector, render_explain
+from .runlog import RunLog, ExplainSelector, render_explain, RunLogReader, iter_runlog_events
 from .embedding import (
     embed,
     cosine,
@@ -120,8 +120,10 @@ from .presets import (
     FRAMEWORKS,
     PRESETS,
     OWASP_LLM_TOP10,
+    STARTER_POLICIES,
     list_presets,
     list_frameworks,
+    list_starter_policies,
     get_framework,
     preset_info,
     preset_path,
@@ -136,9 +138,21 @@ from .replay import (
     TraceVerdict,
     ReplayClassReport,
     ReplayReport,
+    ReplayCorpus,
     load_replay_corpus,
     evaluate_replay_corpus,
     DEFAULT_REPLAY_CORPUS,
+)
+from .pq_signing import (
+    HybridSignatureBundle,
+    hybrid_sign,
+    hybrid_verify,
+    PQBackendUnavailable,
+    PQSigningNotEnabled,
+    is_pq_enabled,
+    is_test_stub_enabled,
+    is_real_mldsa_available,
+    MlDsaKeyPair,
 )
 
 
@@ -159,8 +173,12 @@ __all__ = [
     "Label",
     "Lattice",
     "LabelSet",
+    "LEVEL_ORDER",
+    "level_rank",
     "tool",
     "ToolSpec",
+    "ToolResult",
+    "DeclaredLabels",
     "get_tool_registry",
     "AgentRun",
     "install",
@@ -170,6 +188,7 @@ __all__ = [
     "MarkerSpan",
     "embed_markers",
     "parse_markers",
+    "extract_all_spans",
     "ProvenanceGraph",
     "ProvenanceNode",
     "ProvenanceEdge",
@@ -185,6 +204,8 @@ __all__ = [
     "RunLog",
     "ExplainSelector",
     "render_explain",
+    "RunLogReader",
+    "iter_runlog_events",
     "embed",
     "cosine",
     "embedding_label_recovery",
@@ -221,13 +242,16 @@ __all__ = [
     "load_replay_corpus",
     "evaluate_replay_corpus",
     "DEFAULT_REPLAY_CORPUS",
+    "ReplayCorpus",
     "PresetInfo",
     "RegulatoryFramework",
     "FRAMEWORKS",
     "PRESETS",
     "OWASP_LLM_TOP10",
+    "STARTER_POLICIES",
     "list_presets",
     "list_frameworks",
+    "list_starter_policies",
     "get_framework",
     "preset_info",
     "preset_path",
@@ -292,6 +316,15 @@ __all__ = [
     "wrap_anthropic_llm",
     "wrap_bedrock_llm",
     "wrap_vllm_llm",
+    "HybridSignatureBundle",
+    "hybrid_sign",
+    "hybrid_verify",
+    "PQBackendUnavailable",
+    "PQSigningNotEnabled",
+    "is_pq_enabled",
+    "is_test_stub_enabled",
+    "is_real_mldsa_available",
+    "MlDsaKeyPair",
 ]
 
 __version__ = "0.0.1"

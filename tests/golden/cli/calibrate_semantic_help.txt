@@ -1,0 +1,33 @@
+usage: flowwarden calibrate-semantic [-h] [--corpus CORPUS]
+                                     [--backend {hashed-ngram,hashed-ngram-idf}]
+                                     [--target-recall TARGET_RECALL]
+                                     [--write-results WRITE_RESULTS]
+                                     [--write-calibration WRITE_CALIBRATION]
+                                     [--per-task] [--ci]
+                                     [--ci-resamples CI_RESAMPLES]
+                                     [--ci-seed CI_SEED] [--cases]
+                                     [--select SELECT]
+
+options:
+  -h, --help            show this help message and exit
+  --corpus CORPUS       path to corpus.jsonl (default: bundled)
+  --backend {hashed-ngram,hashed-ngram-idf}
+                        embedding backend to calibrate
+  --target-recall TARGET_RECALL
+                        recall floor used to pick recommended threshold
+  --write-results WRITE_RESULTS
+                        also write JSON report to this path
+  --write-calibration WRITE_CALIBRATION
+                        write a versioned calibration file
+  --per-task            emit per-task thresholds
+  --ci                  emit bootstrap confidence intervals for fitted
+                        thresholds
+  --ci-resamples CI_RESAMPLES
+                        number of bootstrap resamples for --ci
+  --ci-seed CI_SEED     random seed for --ci
+  --cases               include per-case max-similarity rows in the JSON
+                        output
+  --select SELECT       comma-separated registry backend names to auto-select
+                        among (e.g. hashed-ngram,hashed-ngram-idf,token-
+                        tfidf,ensemble); prints a single-line BackendSelection
+                        JSON

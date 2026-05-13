@@ -1,0 +1,19 @@
+# GDPR Article 17 — Right to Erasure
+#
+# When a data subject has requested erasure, any record carrying
+# `subject_erasure_requested` must not be written to durable
+# storage sinks.
+
+forbid label(subject_erasure_requested) flow_to tool(database_write).
+forbid label(subject_erasure_requested) flow_to tool(database_insert).
+forbid label(subject_erasure_requested) flow_to tool(retrieval_corpus_append).
+forbid label(subject_erasure_requested) flow_to tool(vector_index_write).
+forbid label(subject_erasure_requested) flow_to tool(file_write).
+forbid label(subject_erasure_requested) flow_to tool(log_*).
+forbid label(subject_erasure_requested) flow_to llm_call(*).
+
+forbid label(subject_erasure_requested) flow_to sink(external).
+forbid label(subject_erasure_requested) flow_to sink(persistent_store).
+
+# An erasure-confirmation event must precede any backup-snapshot tool.
+require erasure_confirmation            before tool(backup_snapshot).

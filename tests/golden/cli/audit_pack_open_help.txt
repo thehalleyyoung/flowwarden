@@ -1,0 +1,9 @@
+usage: flowwarden audit-pack-open [-h] pack
+
+print an audit pack manifest
+
+positional arguments:
+  pack
+
+options:
+  -h, --help  show this help message and exit

@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/evidence_report.py
+# hypothesis_version: 6.148.7
+
+[0.0, 2000, 2100, '%Y-%m-%dT%H:%M:%SZ', ',', '-Q', '.json', '0', '01-01', '03-31', '04-01', '06-30', '07-01', '09-30', '1', '10-01', '12-31', ':', '; ', 'EvidenceReport', 'InvalidPeriodError', 'RunEntry', 'attestation', 'attestation_hash', 'attestations/', 'body', 'coverage_lower_bound', 'created_at', 'custody_bundle', 'custody_hash', 'decision', 'flowwarden_version', 'forbid', 'format_version', 'framework_citation', 'framework_id', 'load_evidence_report', 'period', 'period_end', 'period_start', 'policy_decisions', 'policy_digest', 'r:gz', 'report_id', 'rule_id', 'run_count', 'run_id', 'runs', 'schema', 'sha256:', 'signature_chain', 'source', 'summary', 'total_violations', 'unknown', 'verification_note', 'verified', 'verified_count', 'violation_count', 'violations_by_rule']

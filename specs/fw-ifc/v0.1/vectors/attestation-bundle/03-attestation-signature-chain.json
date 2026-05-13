@@ -1,0 +1,43 @@
+{
+  "expected": {
+    "canonical": {
+      "label_inheritance": [],
+      "policy_decisions": [],
+      "policy_version": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "provenance_graph_hash": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "response_hash": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "run_id": "run-0003",
+      "schema": "cyclonedx-ai/1.0-flowwarden",
+      "sig": "ed25519:00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "signature_chain": [
+        {
+          "alg": "Ed25519",
+          "key_id": "test-key-id",
+          "prev": "",
+          "sig": "ed25519:00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ],
+      "signer": "ed25519:test-key-id",
+      "spec_kind": "fw-ifc/attestation-bundle",
+      "spec_version": "fw-ifc-v0.1-draft"
+    },
+    "canonical_json": "{\"label_inheritance\":[],\"policy_decisions\":[],\"policy_version\":\"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"provenance_graph_hash\":\"sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"response_hash\":\"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"run_id\":\"run-0003\",\"schema\":\"cyclonedx-ai/1.0-flowwarden\",\"sig\":\"ed25519:00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\",\"signature_chain\":[{\"alg\":\"Ed25519\",\"key_id\":\"test-key-id\",\"prev\":\"\",\"sig\":\"ed25519:00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}],\"signer\":\"ed25519:test-key-id\",\"spec_kind\":\"fw-ifc/attestation-bundle\",\"spec_version\":\"fw-ifc-v0.1-draft\"}",
+    "digest_sha256": "18a76a9a77bb929a81c18a9cfa2a073d5a88b718ae252364540855d729a85081"
+  },
+  "inputs": {
+    "run_id": "run-0003",
+    "signature_chain_link_keys": [
+      "alg",
+      "key_id",
+      "sig",
+      "prev"
+    ],
+    "signer": "ed25519:test-key-id"
+  },
+  "meta": {
+    "description": "ProvenanceAttestation with a single Ed25519 signature_chain link. Bytes are deterministic but the signature is *not* a valid Ed25519 signature — bindings should test wire shape only.",
+    "kind": "attestation-bundle",
+    "name": "03-attestation-signature-chain",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

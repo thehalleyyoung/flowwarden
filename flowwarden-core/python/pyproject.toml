@@ -1,0 +1,16 @@
+[build-system]
+requires = ["maturin>=1,<2"]
+build-backend = "maturin"
+
+[project]
+name = "flowwarden_core"
+requires-python = ">=3.10"
+version = "0.0.1"
+description = "Rust core for flowwarden (pyo3 bindings)."
+license = { text = "Apache-2.0" }
+
+[tool.maturin]
+python-source = "src"
+module-name = "flowwarden_core._fw_core"
+manifest-path = "../crates/fw_pyo3/Cargo.toml"
+features = ["pyo3/extension-module"]

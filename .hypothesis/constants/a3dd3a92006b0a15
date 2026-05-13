@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/provenance/attestation.py
+# hypothesis_version: 6.148.7
+
+[',', ':', 'bomFormat', 'did:key:flowwarden-', 'hmac-sha256:', 'label_inheritance', 'policy_decisions', 'policy_version', 'response_hash', 'run_id', 'schema', 'schemas', 'sha256:', 'sig', 'signature_chain', 'signer', 'specVersion', 'utf-8']

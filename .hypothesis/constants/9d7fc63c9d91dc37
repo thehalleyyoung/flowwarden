@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/backtest.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.1, 0.5, 1.0, '# Temporal replay', '## Per-action code', '## Per-code ECE', 'BacktestOutcome', 'BacktestReason', 'BacktestReport', 'PrescriptionEmission', 'ReliabilityBin', 'ReliabilityReport', 'ReplayStep', 'ReplayTrace', 'backtest_judge', 'bins', 'brier_score', 'candidates', 'confidence', 'cost', 'ece', 'emit_prescription', 'hi', 'hit_at_k', 'judge_top', 'k', 'leverage', 'lo', 'mae', 'mce', 'mean_obs', 'mean_pred', 'mean_pred_ev', 'mean_uplift', 'n', 'n_outcomes', 'ndcg_at_k', 'oracle_top', 'oracle_uplift', 'per_code', 'realised_uplift', 'regret_step', 'reliability_diagram', 'success_rate', 't', 'temporal_replay', 'verify_uplift', '| code | n | ECE |', '|---:|---|---|---:|', '|---|---:|---:|', '█']

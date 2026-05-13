@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flowwarden.dev/vendor/cyclonedx-1.6-ai.schema.json",
+  "title": "CycloneDX 1.6 BOM (AI profile) — bundled offline validator",
+  "description": "Bundled structural schema derived from the official CycloneDX 1.6 specification (https://github.com/CycloneDX/specification) and the CycloneDX for Artificial Intelligence 1.0 extension. Used for offline CI validation of BOMs emitted by ProvenanceAttestation.to_cyclonedx_bom(). The schema is intentionally strict on the fields flowwarden emits and permissive (additionalProperties: true) on optional CycloneDX extensions so future spec additions do not break the offline gate.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["bomFormat", "specVersion", "version"],
+  "properties": {
+    "bomFormat": {
+      "type": "string",
+      "const": "CycloneDX",
+      "description": "Always 'CycloneDX' per the CycloneDX BOM specification."
+    },
+    "specVersion": {
+      "type": "string",
+      "enum": ["1.6"],
+      "description": "CycloneDX schema version. flowwarden emits 1.6 for AI BOM support."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "BOM version — monotonically increasing integer per run."
+    },
+    "serialNumber": {
+      "type": "string",
+      "pattern": "^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "description": "Globally unique BOM serial number in urn:uuid: form (RFC 4122)."
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "timestamp": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}",
+          "description": "ISO 8601 / RFC 3339 timestamp."
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["name"],
+            "properties": {
+              "vendor": {"type": "string"},
+              "name":   {"type": "string", "minLength": 1},
+              "version": {"type": "string"}
+            }
+          }
+        },
+        "component": {
+          "$ref": "#/$defs/component"
+        }
+      }
+    },
+    "components": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/component"}
+    },
+    "externalReferences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["type", "url"],
+        "properties": {
+          "type": {"type": "string"},
+          "url":  {"type": "string"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "component": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["type", "name"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "library", "framework", "application", "container",
+            "platform", "device", "device-driver", "firmware",
+            "file", "machine-learning-model", "data", "cryptographic-asset"
+          ],
+          "description": "CycloneDX component type. flowwarden uses 'machine-learning-model' for AI agent run components."
+        },
+        "bom-ref": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string"
+        },
+        "properties": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/property"}
+        },
+        "modelCard": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "CycloneDX-AI 1.0 model card extension (optional)."
+        }
+      }
+    },
+    "property": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value"],
+      "properties": {
+        "name":  {"type": "string", "minLength": 1},
+        "value": {"type": "string"}
+      }
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/comet_sigma/cli_l1_runtime_backfill.py
+# hypothesis_version: 6.148.7
+
+['--dir', '--format', '--ignore-flag', '--persist', '--persist-dir', '--run-id', '--runlog', '--snapshot-every', 'backfill', 'cmd_l1_backfill', 'json', 'persist_dir', 'persist_path', 'runs', 'snapshot_every', 'store_true', 'table']

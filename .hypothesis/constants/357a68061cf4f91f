@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/adapters/autogen.py
+# hypothesis_version: 6.148.7
+
+['<anon>', '__call__', '__name__', '_call', '_func', 'args_schema', 'autogen', 'autogen_func', 'description', 'error', 'func', 'function', 'function_map', 'functions', 'input_schema', 'llm_config', 'name', 'parameters', 'result', 'run', 'run_json', 'schema', 'tools']

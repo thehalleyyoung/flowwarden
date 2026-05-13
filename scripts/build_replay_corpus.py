@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Build a synthetic replay corpus from bundled policy fixtures.
+
+Generates deterministic ``(model_class, task, tagged_input, response)``
+entries for every label named in the bundled starter policy WITHOUT
+making network calls. Useful as a quick offline regression baseline.
+
+Usage::
+
+    python scripts/build_replay_corpus.py [--output PATH] [--count N]
+
+Where:
+    --output  Destination JSONL file (default:
+              benchmarks/llm-marker-preservation/corpus.jsonl).
+    --count   Number of entries to generate per (model_class × task)
+              combination (default: 10, so 3 × 5 × 10 = 150 entries).
+    --append  If set, append to an existing file instead of overwriting.
+    --seed    Integer random seed for determinism (default: 42).
+
+Generated entries use three simple synthetic response styles:
+    - *passthrough*: response == tagged_input (markers preserved → "preserved").
+    - *paraphrase*:  response has labels paraphrased but markers intact
+      (→ "preserved").
+    - *summarise*:   response has markers stripped but embedding-similar
+      text (→ "recoverable").
+    - *translate*:   response has markers preserved (→ "preserved").
+    - *extract*:     response has markers stripped and different text
+      (→ "dropped").
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# Bootstrap: ensure the project root is importable even when the script is
+# run directly (not as ``python -m scripts.build_replay_corpus``).
+# ---------------------------------------------------------------------------
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from flowwarden.replay import ReplayCorpus  # noqa: E402
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+_MODEL_CLASSES = ["GPT-4-class", "Claude-3-class", "Llama-70B-class"]
+_TASKS = ["passthrough", "paraphrase", "summarise", "translate", "extract"]
+
+# Label clusters drawn from the starter policy; entirely static, no network.
+_LABEL_CLUSTERS: list[tuple[str, str]] = [
+    ("pii", "Alice Smith"),
+    ("phi", "blood pressure reading 120/80"),
+    ("pci", "card ending 4242"),
+    ("secret", "API_KEY=sk-abc123"),
+    ("credential", "password: hunter2"),
+    ("internal", "internal memo: Q3 targets"),
+    ("tenant=acme", "Acme Corp deal value $1M"),
+    ("tenant=globex", "Globex project Atlas"),
+]
+
+# Marker template
+_SPAN_TPL = '<fw:span id="{id}" labels="{labels}">{body}</fw:span>'
+
+
+def _make_tagged_input(span_id: int, label: str, body: str) -> str:
+    return _SPAN_TPL.format(id=str(span_id), labels=label, body=body)
+
+
+def _strip_markers(text: str) -> str:
+    """Remove all <fw:span ...>...</fw:span> tags, keeping the body text."""
+    return re.sub(r"<fw:span[^>]*>(.*?)</fw:span>", r"\1", text, flags=re.DOTALL)
+
+
+def _make_response(task: str, tagged_input: str, body: str) -> tuple[str, str]:
+    """Return (response_text, expected_verdict) for a given task."""
+    if task == "passthrough":
+        return tagged_input, "preserved"
+    elif task == "paraphrase":
+        # Paraphrase the body text but keep the markers intact
+        paraphrased = f"In other words, {body.lower()}"
+        response = re.sub(
+            r"(<fw:span[^>]*>)(.*?)(</fw:span>)",
+            lambda m: m.group(1) + paraphrased + m.group(3),
+            tagged_input,
+            flags=re.DOTALL,
+        )
+        return response, "preserved"
+    elif task == "summarise":
+        # Strip markers; embedding similarity is sufficient for recovery
+        return _strip_markers(tagged_input), "recoverable"
+    elif task == "translate":
+        # Pretend to translate but keep markers
+        translated = f"[translated] {body}"
+        response = re.sub(
+            r"(<fw:span[^>]*>)(.*?)(</fw:span>)",
+            lambda m: m.group(1) + translated + m.group(3),
+            tagged_input,
+            flags=re.DOTALL,
+        )
+        return response, "preserved"
+    elif task == "extract":
+        # Drop markers AND change body text → neither marker nor embedding matches
+        return f"Summary: {len(body)} characters of data were processed.", "dropped"
+    else:
+        return tagged_input, "preserved"
+
+
+def _stable_id(model_class: str, task: str, label: str, n: int) -> str:
+    """Generate a stable, short corpus ID."""
+    raw = f"{model_class}:{task}:{label}:{n}"
+    return hashlib.sha1(raw.encode()).hexdigest()[:12]
+
+
+def build_corpus(count: int = 10, seed: int = 42) -> ReplayCorpus:
+    """Build a deterministic synthetic corpus.
+
+    No network calls are made. All responses are generated by simple
+    string operations on the label body text.
+    """
+    # Use seed only to pick a rotation through label clusters.
+    import itertools
+
+    corpus = ReplayCorpus()
+    label_cycle = itertools.cycle(_LABEL_CLUSTERS)
+
+    for model_class in _MODEL_CLASSES:
+        for task in _TASKS:
+            for i in range(count):
+                label, body = next(label_cycle)
+                span_id = (seed + i) % 1000 + 1
+                tagged_input = _make_tagged_input(span_id, label, body)
+                response, expected = _make_response(task, tagged_input, body)
+                entry_id = _stable_id(model_class, task, label, i)
+                corpus.add_entry(
+                    id=entry_id,
+                    model_class=model_class,
+                    task=task,
+                    labels=[label],
+                    tagged_input=tagged_input,
+                    response=response,
+                    expected=expected,
+                )
+    return corpus
+
+
+def main() -> None:
+    default_output = (
+        _REPO_ROOT / "benchmarks" / "llm-marker-preservation" / "corpus.jsonl"
+    )
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "--output",
+        default=str(default_output),
+        help="Destination JSONL file (default: benchmarks/llm-marker-preservation/corpus.jsonl)",
+    )
+    parser.add_argument(
+        "--count",
+        type=int,
+        default=10,
+        help="Entries per (model_class × task) combination (default: 10)",
+    )
+    parser.add_argument(
+        "--append",
+        action="store_true",
+        help="Append to an existing file instead of overwriting.",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Integer random seed for determinism (default: 42)",
+    )
+    args = parser.parse_args()
+
+    corpus = build_corpus(count=args.count, seed=args.seed)
+
+    out_path = Path(args.output)
+    if args.append and out_path.exists():
+        # Load existing entries, append new ones, and save the union.
+        existing = ReplayCorpus.load(out_path)
+        existing_ids = {t.id for t in existing}
+        for trace in corpus:
+            if trace.id not in existing_ids:
+                existing._entries.append(trace)
+        existing.save(out_path)
+        total = len(existing)
+    else:
+        corpus.save(out_path)
+        total = len(corpus)
+
+    print(
+        f"Wrote {total} entries ({len(_MODEL_CLASSES)} model classes × "
+        f"{len(_TASKS)} tasks × {args.count} per combination) to {out_path}"
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,6 @@
+usage: flowwarden ci pr-comment [-h] --sarif SARIF [--output OUTPUT]
+
+options:
+  -h, --help       show this help message and exit
+  --sarif SARIF
+  --output OUTPUT

@@ -474,6 +474,35 @@ def label_at(
     return joined
 
 
+def extract_all_spans(text: str) -> list[tuple[str, LabelSet, str]]:
+    """Return every ``<fw:span>`` in *text* as a flat list of ``(id, labels, content)`` triples.
+
+    Unlike :func:`parse_markers` this function is **stateless** — it does not
+    require a :class:`Sidechannel` and derives labels exclusively from the
+    inline ``labels=`` attribute.  Nested spans are both included; their
+    content is the text they enclose with nested marker tags stripped.
+    Unclosed or unmatched tags are silently discarded.
+
+    Parameters
+    ----------
+    text:
+        Arbitrary text that may contain zero or more ``<fw:span …>…</fw:span>``
+        marker tags.
+
+    Returns
+    -------
+    list[tuple[str, LabelSet, str]]
+        Each entry is ``(span_id, label_set, body_text)`` in document order
+        (ordered by the position of the closing tag, which equals the order
+        spans complete in the source).
+    """
+    _sc = Sidechannel()
+    visible_events = _walk_visible_events(text)
+    events = sorted(visible_events, key=lambda e: e.start)
+    _, flat = _build_spans(text, events, _sc)
+    return [(span.id, span.labels, span.body) for span in flat]
+
+
 def strip_markers(payload: str) -> str:
     """Return ``payload`` with all marker tags removed (body kept).
 

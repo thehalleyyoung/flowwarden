@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/clickhouse_query.py
+# hypothesis_version: 6.148.7
+
+[0.0, 100, 9000, ' AND ', ',', ', ', 'AxisTrendRow', 'ClickHouseQueryError', 'DiagnosticAggregate', 'GROUP BY ', 'TraceRow', 'WHERE ', 'axis', 'axis = {axis:String}', 'breach_count', 'breach_count > 0', 'breaches', 'bucket', 'build_axis_trend_sql', 'compliance_rate', 'date_from', 'date_to', 'day', 'default', 'entries', 'hour', 'ledger_events', 'localhost', 'metric_value', 'payout_usd', 'record_id', 'tenant_id', 'threshold_value', 'toDate(window_start)', 'total_breaches', 'total_entries', 'total_payout_usd', 'window_start']

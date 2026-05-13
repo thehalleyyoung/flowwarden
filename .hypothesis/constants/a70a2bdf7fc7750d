@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/tools.py
+# hypothesis_version: 6.148.7
+
+['DeclaredLabels', 'ToolResult', 'ToolSpec', '__code__', '__qualname__', 'accepts', 'args', 'bound_signature', 'clear_registry', 'get_tool_registry', 'kwargs', 'name', 'result', 'tool']

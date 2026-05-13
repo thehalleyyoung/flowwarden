@@ -1,0 +1,339 @@
+// flowwarden.proto — FW-IFC v1 wire format definitions
+//
+// Proto3 structural mirror of the five flowwarden wire formats defined in
+// flowwarden/spec/schemas/v1/*.schema.json. This file is the canonical
+// machine-readable interface description for non-Python consumers of the
+// flowwarden wire formats (Rust, Go, TypeScript, etc.).
+//
+// Canonical JSON is the primary wire format; proto3 is the structural mirror.
+// Where JSON Schema uses "additionalProperties: true" the corresponding proto
+// message uses google.protobuf.Struct for the open-ended fields.
+//
+// Bundle kind → message:
+//   provenance_graph  → ProvenanceGraph
+//   attestation       → Attestation
+//   static_report     → StaticReport
+//   runlog            → RunLogEvent (one JSONL line)
+//   replay_trace      → ReplayTraceRecord (one JSONL line)
+
+syntax = "proto3";
+
+package flowwarden.v1;
+
+option java_package = "dev.flowwarden.v1";
+option java_multiple_files = true;
+option go_package = "github.com/flowwarden/flowwarden-go/flowwarden/v1";
+
+import "google/protobuf/struct.proto";
+
+// ---------------------------------------------------------------------------
+// Shared primitives
+// ---------------------------------------------------------------------------
+
+// Half-open byte range [lo, hi) in a node's output payload.
+message ByteRange {
+  int64 lo = 1;
+  int64 hi = 2;
+}
+
+// ---------------------------------------------------------------------------
+// 1. Provenance Graph (bundle kind: provenance_graph)
+// ---------------------------------------------------------------------------
+
+// Wire object stored by flowwarden.provenance.store.ProvenanceStore.
+// schema_version="1.0", object_type="flowwarden.provenance.graph".
+message ProvenanceGraph {
+  string schema_version       = 1;  // const "1.0"
+  string object_type          = 2;  // const "flowwarden.provenance.graph"
+  string flowwarden_version   = 3;  // optional — omitted in tests
+  string run_id               = 4;
+
+  repeated ProvenanceNode nodes            = 5;
+  repeated ProvenanceEdge edges            = 6;
+  repeated LabelInheritance label_inheritance = 7;
+}
+
+// A single node in the provenance DAG.
+message ProvenanceNode {
+  string id   = 1;
+  NodeKind kind = 2;
+  string name  = 3;
+
+  repeated string labels_in   = 4;
+  repeated string labels_out  = 5;
+  repeated string markers_in  = 6;
+  repeated string markers_out = 7;
+
+  optional ByteRange byte_range       = 8;
+  optional string    policy_decision  = 9;
+
+  google.protobuf.Struct metadata = 10;
+}
+
+enum NodeKind {
+  NODE_KIND_UNSPECIFIED = 0;
+  NODE_KIND_TOOL_CALL   = 1;
+  NODE_KIND_LLM_CALL    = 2;
+  NODE_KIND_INPUT       = 3;
+  NODE_KIND_SINK        = 4;
+}
+
+// A directed labelled edge in the provenance DAG.
+message ProvenanceEdge {
+  string from    = 1;
+  string to      = 2;
+  repeated string labels = 3;
+  string channel = 4;
+
+  optional ByteRange byte_range = 5;
+}
+
+// Per-byte-range label inheritance entry used by flowwarden trace --explain.
+message LabelInheritance {
+  ByteRange output_bytes   = 1;
+  repeated string labels   = 2;
+  google.protobuf.Struct extra = 3;  // additionalProperties
+}
+
+// ---------------------------------------------------------------------------
+// 2. Attestation (bundle kind: attestation)
+// ---------------------------------------------------------------------------
+
+// Signed provenance attestation emitted by ProvenanceAttestation.to_json().
+// Compatible with CycloneDX-AI 1.0 attestation structure.
+message Attestation {
+  string schema                 = 1;  // e.g. "cyclonedx-ai/1.0-flowwarden"
+  string run_id                 = 2;
+  string response_hash          = 3;  // "sha256:<64 hex>"
+  string provenance_graph_hash  = 4;  // "sha256:<64 hex>"
+
+  repeated LabelInheritance label_inheritance  = 5;
+  string                    policy_version     = 6;
+  repeated PolicyDecision   policy_decisions   = 7;
+
+  string signer = 8;  // did:key:z6Mk… or legacy identifier
+  string sig    = 9;  // HMAC-SHA256 (legacy) or empty
+
+  repeated ChainEntry signature_chain = 10;
+
+  optional LabelCoverage label_coverage = 11;
+}
+
+// One policy rule decision recorded during a run.
+message PolicyDecision {
+  string rule     = 1;
+  bool   fired    = 2;
+  PolicyDecisionKind decision = 3;
+  google.protobuf.Struct extra = 4;
+}
+
+enum PolicyDecisionKind {
+  POLICY_DECISION_UNSPECIFIED = 0;
+  POLICY_DECISION_ALLOW       = 1;
+  POLICY_DECISION_FORBID      = 2;
+  POLICY_DECISION_WARN        = 3;
+}
+
+// One Ed25519 chain link. See flowwarden/provenance/signing.py.
+message ChainEntry {
+  string alg    = 1;  // const "ed25519"
+  string signer = 2;  // did:key:z…
+  string sig    = 3;  // "ed25519:<128 hex>"
+  optional string prev = 4;  // sig of previous entry, or absent for first
+}
+
+// Optional label-coverage metrics.
+message LabelCoverage {
+  int64  bytes_via_marker         = 1;
+  int64  bytes_via_fallback       = 2;
+  int64  bytes_unknown            = 3;
+  string confidence_lower_bound   = 4;
+}
+
+// ---------------------------------------------------------------------------
+// 3. Static Report (bundle kind: static_report)
+// ---------------------------------------------------------------------------
+
+// Output of `flowwarden static`. schema_version="1.0".
+message StaticReport {
+  string schema_version     = 1;  // const "1.0"
+  string flowwarden_version = 2;
+  string root               = 3;
+
+  optional PolicyRef policy    = 4;
+  repeated ToolEntry tools     = 5;
+  repeated FlowEntry flows     = 6;
+  repeated ViolationEntry violations = 7;
+  StaticSummary summary        = 8;
+}
+
+// Policy file reference in a static report.
+message PolicyRef {
+  string path   = 1;
+  string sha256 = 2;  // 64 hex chars
+}
+
+// One @tool callable discovered during static analysis.
+message ToolEntry {
+  string name = 1;
+  string file = 2;
+  int32  line = 3;
+
+  optional string returns  = 4;
+  map<string, string> accepts = 5;
+  repeated LabelHint return_labels = 6;
+  map<string, LabelHintList> accept_labels = 7;
+}
+
+// Helper wrapper for map<string, repeated LabelHint>.
+message LabelHintList {
+  repeated LabelHint hints = 1;
+}
+
+// Resolved label hint from a @tool annotation.
+message LabelHint {
+  string name = 1;
+  string raw  = 2;
+  map<string, string> attrs = 3;
+}
+
+// One discovered intra-procedural label flow.
+message FlowEntry {
+  string source_tool = 1;
+  string sink_tool   = 2;
+  optional string sink_arg = 3;
+
+  repeated string labels = 4;
+  repeated string via    = 5;
+  string file = 6;
+  int32  line = 7;
+}
+
+// One policy violation or accepts= annotation violation.
+message ViolationEntry {
+  string rule_id    = 1;  // "FW####"
+  ViolationLevel level = 2;
+  string message    = 3;
+  string rule       = 4;
+  int32  policy_line = 5;
+  string file       = 6;
+  int32  line       = 7;
+  string source_tool = 8;
+  string sink_tool   = 9;
+  optional string sink_arg = 10;
+  repeated string labels   = 11;
+}
+
+enum ViolationLevel {
+  VIOLATION_LEVEL_UNSPECIFIED = 0;
+  VIOLATION_LEVEL_ERROR       = 1;
+  VIOLATION_LEVEL_WARNING     = 2;
+  VIOLATION_LEVEL_NOTE        = 3;
+}
+
+message StaticSummary {
+  int32 tool_count      = 1;
+  int32 flow_count      = 2;
+  int32 violation_count = 3;
+  int32 error_count     = 4;
+  int32 warning_count   = 5;
+}
+
+// ---------------------------------------------------------------------------
+// 4. Run-Log Event (bundle kind: runlog)
+// ---------------------------------------------------------------------------
+
+// One JSONL event line in a flowwarden run-log file.
+// A run-log file contains a sequence of these events in emission order:
+//   RunStart → zero or more (ToolCall | LlmCall | Decision | Violation) → RunEnd
+message RunLogEvent {
+  oneof event {
+    RunStartEvent  run_start  = 1;
+    ToolCallEvent  tool_call  = 2;
+    LlmCallEvent   llm_call   = 3;
+    DecisionEvent  decision   = 4;
+    ViolationEvent violation  = 5;
+    RunEndEvent    run_end    = 6;
+  }
+  // Unix epoch timestamp (seconds). All events include ts.
+  double ts = 7;
+}
+
+message RunStartEvent {
+  string run_id         = 1;
+  string policy_version = 2;
+}
+
+message ToolCallEvent {
+  int32  step    = 1;
+  string node_id = 2;
+  string name    = 3;
+
+  repeated string labels_in  = 4;
+  repeated string labels_out = 5;
+
+  string policy_decision  = 6;
+  string result_preview   = 7;
+  optional ByteRange byte_range = 8;
+}
+
+message LlmCallEvent {
+  int32  step    = 1;
+  string node_id = 2;
+  string model   = 3;
+
+  repeated string labels_in   = 4;
+  repeated string labels_out  = 5;
+  repeated string markers_in  = 6;
+  repeated string markers_out = 7;
+
+  optional ByteRange byte_range    = 8;
+  string             response_preview = 9;
+}
+
+message DecisionEvent {
+  int32  step      = 1;
+  string rule      = 2;
+  int32  rule_line = 3;
+  bool   fired     = 4;
+  PolicyDecisionKind decision = 5;
+}
+
+message ViolationEvent {
+  int32  step      = 1;
+  int32  rule_line = 2;
+  string sink      = 3;
+  repeated string labels = 4;
+}
+
+message RunEndEvent {
+  string run_id        = 1;
+  string graph_hash    = 2;  // "sha256:<64 hex>"
+  string response_text = 3;
+}
+
+// ---------------------------------------------------------------------------
+// 5. Replay Trace Record (bundle kind: replay_trace)
+// ---------------------------------------------------------------------------
+
+// One JSONL record in the LLM marker-preservation replay corpus
+// (flowwarden/replay.py). Used to replay recorded LLM traces through
+// the sidechannel parser to measure real marker-preservation rates.
+message ReplayTraceRecord {
+  string id           = 1;
+  string model_class  = 2;
+  string task         = 3;
+  repeated string labels = 4;
+
+  string tagged_input = 5;  // prompt with <fw:span> markers in place
+  string response     = 6;  // recorded LLM response
+
+  ReplayExpected expected = 7;
+}
+
+enum ReplayExpected {
+  REPLAY_EXPECTED_UNSPECIFIED = 0;
+  REPLAY_EXPECTED_PRESERVED   = 1;
+  REPLAY_EXPECTED_RECOVERABLE = 2;
+  REPLAY_EXPECTED_DROPPED     = 3;
+}

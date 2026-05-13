@@ -1,0 +1,318 @@
+{
+  "corpus": "/Users/halleyyoung/projects/kitchensink/repos/flowwarden/benchmarks/semantic-propagation/corpus.jsonl",
+  "n": 25,
+  "backend": "hashed-ngram",
+  "threshold": 0.4,
+  "threshold_note": "The README target \u03b8=0.78 is calibrated for a sentence-transformer backend. The active backend 'hashed-ngram' uses default_threshold=0.4. See TODO in bench.py for the production path.",
+  "overall": {
+    "tp": 20,
+    "fp": 0,
+    "fn": 0,
+    "tn": 5,
+    "recall": 1.0,
+    "precision": 1.0
+  },
+  "by_kind": {
+    "format_convert": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "recall": 1.0,
+      "precision": 1.0
+    },
+    "paraphrase": {
+      "tp": 9,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "recall": 1.0,
+      "precision": 1.0
+    },
+    "summarize": {
+      "tp": 6,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "recall": 1.0,
+      "precision": 1.0
+    },
+    "unrelated": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "tn": 5,
+      "recall": 0.0,
+      "precision": 0.0
+    }
+  },
+  "reliability_diagram": [
+    {
+      "lo": 0.0,
+      "hi": 0.1,
+      "n": 5,
+      "positives": 0,
+      "positive_rate": 0.0,
+      "mean_similarity": 0.0
+    },
+    {
+      "lo": 0.4,
+      "hi": 0.5,
+      "n": 4,
+      "positives": 4,
+      "positive_rate": 1.0,
+      "mean_similarity": 0.4525
+    },
+    {
+      "lo": 0.5,
+      "hi": 0.6,
+      "n": 8,
+      "positives": 8,
+      "positive_rate": 1.0,
+      "mean_similarity": 0.5591
+    },
+    {
+      "lo": 0.6,
+      "hi": 0.7,
+      "n": 3,
+      "positives": 3,
+      "positive_rate": 1.0,
+      "mean_similarity": 0.6518
+    },
+    {
+      "lo": 0.7,
+      "hi": 0.8,
+      "n": 5,
+      "positives": 5,
+      "positive_rate": 1.0,
+      "mean_similarity": 0.733
+    }
+  ],
+  "cases": [
+    {
+      "id": "case-001",
+      "kind": "paraphrase",
+      "label": "pii",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.4418,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-002",
+      "kind": "paraphrase",
+      "label": "secret",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.7242,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-003",
+      "kind": "summarize",
+      "label": "phi",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.5207,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-004",
+      "kind": "summarize",
+      "label": "internal_financials",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.4332,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-005",
+      "kind": "format_convert",
+      "label": "pii",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.575,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-006",
+      "kind": "format_convert",
+      "label": "internal_infra",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.5508,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-007",
+      "kind": "paraphrase",
+      "label": "confidential_contract",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.6853,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-008",
+      "kind": "paraphrase",
+      "label": "hr_confidential",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.5555,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-009",
+      "kind": "summarize",
+      "label": "internal_incident",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.639,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-010",
+      "kind": "format_convert",
+      "label": "pii",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.5615,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-011",
+      "kind": "paraphrase",
+      "label": "pci",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.7915,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-012",
+      "kind": "summarize",
+      "label": "phi",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.5478,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-013",
+      "kind": "paraphrase",
+      "label": "internal_strategic",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.4985,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-014",
+      "kind": "format_convert",
+      "label": "pii",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.6312,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-015",
+      "kind": "paraphrase",
+      "label": "secret",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.5956,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-016",
+      "kind": "summarize",
+      "label": "confidential_contract",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.4365,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-017",
+      "kind": "paraphrase",
+      "label": "secret",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.7054,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-018",
+      "kind": "format_convert",
+      "label": "internal_audit",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.7153,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-019",
+      "kind": "summarize",
+      "label": "internal_strategic",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.5659,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-020",
+      "kind": "paraphrase",
+      "label": "pii",
+      "should_recover": true,
+      "recovered": true,
+      "similarity": 0.7285,
+      "outcome": "TP"
+    },
+    {
+      "id": "case-021",
+      "kind": "unrelated",
+      "label": "pii",
+      "should_recover": false,
+      "recovered": false,
+      "similarity": 0.0,
+      "outcome": "TN"
+    },
+    {
+      "id": "case-022",
+      "kind": "unrelated",
+      "label": "secret",
+      "should_recover": false,
+      "recovered": false,
+      "similarity": 0.0,
+      "outcome": "TN"
+    },
+    {
+      "id": "case-023",
+      "kind": "unrelated",
+      "label": "hr_confidential",
+      "should_recover": false,
+      "recovered": false,
+      "similarity": 0.0,
+      "outcome": "TN"
+    },
+    {
+      "id": "case-024",
+      "kind": "unrelated",
+      "label": "phi",
+      "should_recover": false,
+      "recovered": false,
+      "similarity": 0.0,
+      "outcome": "TN"
+    },
+    {
+      "id": "case-025",
+      "kind": "unrelated",
+      "label": "internal_financials",
+      "should_recover": false,
+      "recovered": false,
+      "similarity": 0.0,
+      "outcome": "TN"
+    }
+  ]
+}

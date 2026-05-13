@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/_testing/mutation_sidechannel.py
+# hypothesis_version: 6.148.7
+
+[b'\x00', '            ""\n', '            + ""\n', '1', '2', '<crashed>', '<imports>', '<module-import>', 'a@b.c', 'alice', 'alice@example.com', 'bob@evil.com', 'bob@example.com', 'exec', 'flowwarden', 'nesting_inner_count', 'nesting_inner_label', 'no-inner', 'no-top', 'pii', 'public', 'secret', 'secret-token', 'utf-8', 'verify_swap_ok_fail', 'x', 'x has email a@b.c']

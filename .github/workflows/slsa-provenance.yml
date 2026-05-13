@@ -1,0 +1,76 @@
+name: slsa-provenance
+
+# Step 96 of 100_STEPS.md: SLSA Level 3 build-provenance for Python release
+# artifacts (wheel + sdist).
+#
+# This workflow is called by .github/workflows/release.yml after the Python
+# build job has produced and uploaded the distribution files.  It delegates
+# provenance generation to the upstream slsa-framework/slsa-github-generator
+# reusable workflow, which runs in an isolated environment (separate GitHub
+# Actions runner with an ephemeral, org-independent OIDC token).  That
+# isolation is what earns SLSA Level 3 — the build step and the signing step
+# are separated by an API boundary.
+#
+# Callers pass the base64-encoded SHA-256 hash manifest produced by the build
+# step, and this workflow returns the artifact name where the provenance file
+# was uploaded.
+#
+# Note on Rust binaries:
+#   Rust release artifacts are not yet published (crate publishing is gated on
+#   conformance vectors — see 100_STEPS.md item comments).  SLSA provenance for
+#   Rust binaries will be added here when that lands.
+#
+# Note on npm package:
+#   The TypeScript SDK (ts/) is README-only; no npm package is published yet.
+#   When it ships, an equivalent `generator_generic_slsa3` call should be added
+#   here.
+#
+# Verification (end users):
+#
+#   # Install the slsa-verifier CLI:
+#   #   https://github.com/slsa-framework/slsa-verifier/releases
+#
+#   slsa-verifier verify-artifact \
+#     --provenance-path multiple.intoto.jsonl \
+#     --source-uri github.com/flowwarden/flowwarden \
+#     --source-tag vX.Y.Z \
+#     flowwarden-X.Y.Z-py3-none-any.whl
+#
+# See docs/RELEASING.md for the complete verification walkthrough.
+
+on:
+  workflow_call:
+    inputs:
+      base64-subjects:
+        description: >
+          Base64-encoded SHA-256 hash manifest produced by sha256sum and
+          base64-encoded by the caller's build job.  One line per artifact.
+        required: true
+        type: string
+      upload-tag-name:
+        description: >
+          When set, attach the provenance file to the GitHub release with
+          this tag name (passed through to the generator).
+        required: false
+        type: string
+        default: ""
+    outputs:
+      provenance-name:
+        description: >
+          The name of the uploaded Actions artifact containing the SLSA
+          provenance file (``multiple.intoto.jsonl``).
+        value: ${{ jobs.slsa.outputs.provenance-name }}
+
+jobs:
+  slsa:
+    name: slsa · generate python provenance (level 3)
+    permissions:
+      actions: read       # enumerate workflow run context
+      id-token: write     # OIDC token for keyless signing
+      contents: write     # upload provenance to release when upload-tag-name set
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.0.0
+    with:
+      base64-subjects: ${{ inputs.base64-subjects }}
+      # Attach the provenance directly to the GitHub release when a tag is
+      # supplied; leave empty on non-tag builds to skip release upload.
+      upload-tag-name: ${{ inputs.upload-tag-name }}

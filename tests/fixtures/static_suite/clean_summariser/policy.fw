@@ -1,0 +1,2 @@
+allow label(pii) flow_to tool(summariser).
+forbid label(pii) flow_to tool(send_email).

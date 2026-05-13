@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/compliance_evidence.py
+# hypothesis_version: 6.148.7
+
+[0.0, 1.0, 100.0, 'A.12.4.1', 'A.14.2.7', 'A.16.1.2', 'A.18.1.3', 'A1.2', 'Art. 12', 'Art. 13', 'Art. 61', 'Art. 9', 'C1.1', 'CC9.2', 'EU AI ACT EVIDENCE', 'EUAIActEvidence', 'EU_AI_ACT', 'FrameworkTag', 'HIPAA', 'HIPAA EVIDENCE', 'HIPAAEvidence', 'ISO 27001 EVIDENCE', 'ISO27001', 'ISO27001Evidence', 'LEDGER SUMMARY', 'LedgerSummary', 'PI1.4', 'SOC 2 EVIDENCE', 'SOC2', 'SOC2Evidence', 'breach_count', 'compensating_for_id', 'eu_ai_act', 'generated_at', 'hipaa', 'iso27001', 'ledger_summary', 'no data', 'payout_usd', 'report_id', 'soc2', 'tenant_id', 'window_end', 'window_start', '§164.312(a)(1)', '§164.312(b)', '§164.312(c)(2)']

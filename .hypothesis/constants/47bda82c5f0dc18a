@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/__init__.py
+# hypothesis_version: 6.148.7
+
+['AdaptedAnswer', 'AdaptedHit', 'AnswererAdapter', 'AutoGenAdapter', 'CrewAIAdapter', 'CrewAIToolAdapter', 'DSPyModuleAdapter', 'DSPyRetrieverAdapter', 'HTTPEndpointAdapter', 'LangGraphAdapter', 'MCPAnswerToolAdapter', 'MCPToolAdapter', 'RagPipeline', 'RagPipelineAdapter', 'RetrieverAdapter', 'VLLMInProcessAdapter', '_run', 'answerer', 'anthropic', 'assistant_id', 'auto', 'auto_adapt', 'autogen', 'beta', 'call_tool', 'create', 'crewai', 'dspy', 'generate', 'graph', 'haystack', 'http://', 'https://', 'kickoff', 'langchain', 'langgraph', 'llama_index', 'llamaindex', 'mcp', 'messages', 'normalise_hits', 'pyautogen', 'query', 'ragdoctor', 'ragdoctor.adapters', 'retrieve', 'retriever', 'run', 'runs', 'threads', 'vllm', 'vllm_http_adapter']

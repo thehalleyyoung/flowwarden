@@ -1,0 +1,11 @@
+usage: flowwarden audit-pack-diff [-h] [--json] pack_a pack_b
+
+diff two audit packs
+
+positional arguments:
+  pack_a
+  pack_b
+
+options:
+  -h, --help  show this help message and exit
+  --json

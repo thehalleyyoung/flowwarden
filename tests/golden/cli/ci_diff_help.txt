@@ -1,0 +1,21 @@
+usage: flowwarden ci diff [-h] [--sarif SARIF] [--baseline BASELINE]
+                          [--baseline-sarif A.sarif] [--head-sarif B.sarif]
+                          [--only-new] [--output OUTPUT]
+                          [--output-md COMMENT.md] [--fail-on-new]
+                          [--fail-on-regression]
+
+options:
+  -h, --help            show this help message and exit
+  --sarif SARIF
+  --baseline BASELINE
+  --baseline-sarif A.sarif
+                        baseline SARIF file (alias for --baseline with --head-
+                        sarif)
+  --head-sarif B.sarif  head SARIF file to compare against --baseline-sarif
+  --only-new            drop results found in the baseline
+  --output OUTPUT
+  --output-md COMMENT.md
+                        write a GitHub PR comment Markdown diff to this file
+  --fail-on-new         exit 1 if any new (non-baseline) findings exist
+  --fail-on-regression  alias for --fail-on-new: exit 1 when new violations
+                        appear relative to baseline

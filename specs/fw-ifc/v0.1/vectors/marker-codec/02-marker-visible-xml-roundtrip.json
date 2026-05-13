@@ -1,0 +1,44 @@
+{
+  "expected": {
+    "canonical": {
+      "body": "world",
+      "confidence_ppm": 1000000,
+      "end": 73,
+      "id": "1",
+      "inner": [],
+      "labels": [
+        {
+          "attrs": [],
+          "level": "confidential",
+          "name": "pii",
+          "role": null
+        }
+      ],
+      "mac": "f459394e3aff8b92",
+      "start": 6
+    },
+    "canonical_json": "{\"body\":\"world\",\"confidence_ppm\":1000000,\"end\":73,\"id\":\"1\",\"inner\":[],\"labels\":[{\"attrs\":[],\"level\":\"confidential\",\"name\":\"pii\",\"role\":null}],\"mac\":\"f459394e3aff8b92\",\"start\":6}",
+    "digest_sha256": "bc0ba505c2c21a1a04256e38620fc49ce6fd89ce433e2c1ccd4f559dd856dc89"
+  },
+  "inputs": {
+    "encoded_wire_form": "Hello <fw:span id=\"1\" labels=\"pii\" mac=\"f459394e3aff8b92\">world</fw:span>",
+    "hmac_key_hex": "00000000000000000000000000000000",
+    "labelled_segments": [
+      [
+        "world",
+        [
+          "pii@confidential"
+        ]
+      ]
+    ],
+    "plaintext": "Hello world",
+    "signed": true,
+    "stealth": false
+  },
+  "meta": {
+    "description": "Signed visible-XML marker round-trip. Inputs use the deterministic all-zero HMAC key (ZERO_KEY) so the MAC is reproducible across bindings. The ``encoded`` string is the byte-exact wire form; the ``canonical`` payload is the recovered MarkerSpan.",
+    "kind": "marker-codec",
+    "name": "02-marker-visible-xml-roundtrip",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

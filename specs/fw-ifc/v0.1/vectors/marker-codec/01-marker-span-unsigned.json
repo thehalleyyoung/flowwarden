@@ -1,0 +1,32 @@
+{
+  "expected": {
+    "canonical": {
+      "body": "alice@example.com",
+      "confidence_ppm": 1000000,
+      "end": 27,
+      "id": "1",
+      "inner": [],
+      "labels": [
+        {
+          "attrs": [],
+          "level": "confidential",
+          "name": "pii",
+          "role": null
+        }
+      ],
+      "mac": null,
+      "start": 10
+    },
+    "canonical_json": "{\"body\":\"alice@example.com\",\"confidence_ppm\":1000000,\"end\":27,\"id\":\"1\",\"inner\":[],\"labels\":[{\"attrs\":[],\"level\":\"confidential\",\"name\":\"pii\",\"role\":null}],\"mac\":null,\"start\":10}",
+    "digest_sha256": "8f3f77dedb3a67a44a45536a25b91043ec1ca2c6e8dc276b7f17f992b86e2654"
+  },
+  "inputs": {
+    "python_repr": "MarkerSpan(id='1', labels=LabelSet({Label('pii','confidential')}), body='alice@example.com', start=10, end=27)"
+  },
+  "meta": {
+    "description": "A single MarkerSpan with explicit byte offsets, no MAC, no nesting.",
+    "kind": "marker-codec",
+    "name": "01-marker-span-unsigned",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

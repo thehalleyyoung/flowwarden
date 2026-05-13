@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/comet_sigma/l1_runtime.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.5, 1.0, 2.0, 10.0, 60.0, 600.0, 4096, '1', 'ALLOW', 'BASE_FEATURE_NAMES', 'FORBID', 'L1', 'REDACT', 'REQUIRE_FAIL', 'agent_event', 'agent_events', 'allow_decisions', 'base_features', 'decision', 'decisions', 'doc', 'event', 'events', 'events_observed', 'ewma', 'feature', 'feature_vector', 'fields', 'float', 'forbid_decisions', 'id', 'kind', 'last_minus_first', 'last_minus_mean_prev', 'layer', 'llm_call', 'llm_calls', 'mean', 'module', 'name', 'on', 'os', 'payload', 'provenance', 'range', 'receipt_schema', 'redact_decisions', 'redaction', 'redactions', 'require_fail', 'run_id', 'slope', 'src', 'src_sha256', 'std', 'tool_call', 'tool_calls', 'true', 'ts', 'utf-8', 'violation', 'violations', 'windows_seconds', 'yes']

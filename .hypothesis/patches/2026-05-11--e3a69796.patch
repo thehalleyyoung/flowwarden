@@ -1,0 +1,16 @@
+From HEAD Mon Sep 17 00:00:00 2001
+From: Hypothesis 6.148.7 <no-reply@hypothesis.works>
+Date: Mon, 11 May 2026 22:24:21
+Subject: [PATCH] Hypothesis: add explicit examples
+
+---
+--- ./tests/test_policy_evaluator_differential.py
++++ ./tests/test_policy_evaluator_differential.py
+@@ -403,6 +403,7 @@
+     suppress_health_check=[HealthCheck.too_slow, HealthCheck.function_scoped_fixture],
+ )
+ @given(policy=_wire_policy(), labels=_label_set)
++@example(policy=WirePolicy(rules=()), labels=[]).via("discovered failure")
+ def test_rust_matches_python_generated(policy: WirePolicy, labels: list[str]) -> None:
+     assert _rust_eval(policy, labels) == _python_eval(policy, labels)
+ 

@@ -1,0 +1,68 @@
+{
+  "expected": {
+    "canonical": {
+      "body": "outer inner tail",
+      "confidence_ppm": 1000000,
+      "end": 142,
+      "id": "1",
+      "inner": [
+        {
+          "body": "inner",
+          "confidence_ppm": 1000000,
+          "end": 127,
+          "id": "2",
+          "inner": [],
+          "labels": [
+            {
+              "attrs": [],
+              "level": "confidential",
+              "name": "pii",
+              "role": null
+            }
+          ],
+          "mac": "a16fe13e7533826b",
+          "start": 60
+        }
+      ],
+      "labels": [
+        {
+          "attrs": [],
+          "level": "internal",
+          "name": "audit",
+          "role": null
+        }
+      ],
+      "mac": "d9eb84140b65f9e7",
+      "start": 0
+    },
+    "canonical_json": "{\"body\":\"outer inner tail\",\"confidence_ppm\":1000000,\"end\":142,\"id\":\"1\",\"inner\":[{\"body\":\"inner\",\"confidence_ppm\":1000000,\"end\":127,\"id\":\"2\",\"inner\":[],\"labels\":[{\"attrs\":[],\"level\":\"confidential\",\"name\":\"pii\",\"role\":null}],\"mac\":\"a16fe13e7533826b\",\"start\":60}],\"labels\":[{\"attrs\":[],\"level\":\"internal\",\"name\":\"audit\",\"role\":null}],\"mac\":\"d9eb84140b65f9e7\",\"start\":0}",
+    "digest_sha256": "df07a43feaad8d1e60b63e10af5551e2ebd2b3021e7772fe067c25ea3c2bfbfa"
+  },
+  "inputs": {
+    "encoded_wire_form": "<fw:span id=\"1\" labels=\"audit\" mac=\"d9eb84140b65f9e7\">outer <fw:span id=\"2\" labels=\"pii\" mac=\"a16fe13e7533826b\">inner</fw:span> tail</fw:span>",
+    "hmac_key_hex": "00000000000000000000000000000000",
+    "labelled_segments": [
+      [
+        "outer inner tail",
+        [
+          "audit@internal"
+        ]
+      ],
+      [
+        "inner",
+        [
+          "pii@confidential"
+        ]
+      ]
+    ],
+    "plaintext": "outer inner tail",
+    "signed": true,
+    "stealth": false
+  },
+  "meta": {
+    "description": "Signed visible-XML marker with one nested span. Bindings must preserve nesting order in the recovered ``inner`` list.",
+    "kind": "marker-codec",
+    "name": "04-marker-nested",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

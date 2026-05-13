@@ -1,0 +1,12 @@
+[package]
+name        = "fw_markers"
+version     = "0.0.1"
+edition     = "2021"
+license     = "Apache-2.0"
+description = "Marker grammar parser and injector for flowwarden."
+
+[lib]
+name = "fw_markers"
+
+[dependencies]
+fw_labels = { workspace = true }

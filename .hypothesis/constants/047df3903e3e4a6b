@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/scripts/release/attest_scorecard.py
+# hypothesis_version: 6.148.7
+
+['%Y-%m-%dT%H:%M:%SZ', '--out', '--scorecard', '--version', '0.0.0', '1', ':', 'PATH', 'VER', '__main__', '_type', 'attestedAt', 'corpusSha256', 'corpus_sha256', 'digest', 'flowwardenVersion', 'flowwarden_version', 'generatedAt', 'generated_at', 'name', 'predicate', 'predicateType', 'quarter', 'schemaVersion', 'schema_version', 'sha256', 'sha256:', 'subject', 'unknown', 'utf-8']

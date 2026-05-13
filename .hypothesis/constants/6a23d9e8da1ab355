@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/openai_assistants.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.05, 600, 'annotation_type', 'annotations', 'asc', 'assistant', 'beta', 'cancelled', 'completed', 'content', 'create_and_poll', 'data', 'expired', 'failed', 'file_citation', 'file_id', 'file_path', 'hits', 'id', 'openai_assistants', 'quote', 'raw', 'requires_action', 'role', 'status', 'text', 'type', 'user', 'value']

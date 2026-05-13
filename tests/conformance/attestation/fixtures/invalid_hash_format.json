@@ -1,0 +1,7 @@
+{
+  "schema": "cyclonedx-ai/1.0-flowwarden",
+  "run_id": "bad-hash-001",
+  "response_hash": "md5:deadbeef",
+  "provenance_graph_hash": "sha256:UPPER-CASE-NOT-ALLOWED",
+  "signer": "did:key:flowwarden-test"
+}

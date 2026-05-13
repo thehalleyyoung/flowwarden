@@ -1,0 +1,16 @@
+usage: flowwarden ci [-h]
+                     {scan,baseline,diff,pr-comment,gitlab-codequality,print-template,junit} ...
+
+positional arguments:
+  {scan,baseline,diff,pr-comment,gitlab-codequality,print-template,junit}
+    scan                run static analysis and emit CI artifacts
+    baseline            build a baseline JSON from an existing SARIF
+    diff                annotate SARIF results with baselineState
+    pr-comment          render SARIF as PR-comment markdown
+    gitlab-codequality  convert SARIF to GitLab Code Quality JSON
+    print-template      print bundled GitHub Action / GitLab CI yml
+    junit               convert a SARIF file to a JUnit XML report (Jenkins /
+                        TeamCity)
+
+options:
+  -h, --help            show this help message and exit

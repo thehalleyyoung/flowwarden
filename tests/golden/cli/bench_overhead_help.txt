@@ -1,0 +1,14 @@
+usage: flowwarden bench-overhead [-h] [--iters ITERS] [--budget-ms BUDGET_MS]
+                                 [--write-results WRITE_RESULTS] [--csv CSV]
+                                 [--fail-over-budget] [--parallel N]
+
+options:
+  -h, --help            show this help message and exit
+  --iters ITERS
+  --budget-ms BUDGET_MS
+                        p99 budget per call (default 8 ms; README target)
+  --write-results WRITE_RESULTS
+  --csv CSV
+  --fail-over-budget
+  --parallel N          number of concurrent threads for parallel overhead
+                        measurement (default: 1)

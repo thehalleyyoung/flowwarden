@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/provenance/ml_dsa.py
+# hypothesis_version: 6.148.7
+
+[b'\x00', b'ml-dsa-44-pk\x00', b'ml-dsa-44-sig\x00', b'ml-dsa-44-sk\x00', b'\x85$', 1312, 2420, 2528, '1', '_PK_BYTES', '_SEED_BYTES', '_SIG_BYTES', '_SK_BYTES', 'big', 'did:key:z', 'did_key_from_pk', 'generate_keypair', 'sign', 'verify']

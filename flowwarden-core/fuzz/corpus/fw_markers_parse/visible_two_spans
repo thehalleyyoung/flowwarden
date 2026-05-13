@@ -1,0 +1,1 @@
+<fw:span labels="PII,Secret@k1">prefix</fw:span> middle <fw:span labels="Confidential">tail</fw:span>

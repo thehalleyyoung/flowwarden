@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/regression.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.01, 0.02, 0.95, 0.995, 1.0, 100, '## Alerts', '*.jsonl', 'FORBID', 'REDACT', 'RunLog', 'added', 'aggregate:', 'alerts', 'baseline', 'changed', 'critical', 'current', 'decision', 'distinct_labels', 'distinct_tools', 'event', 'fired', 'inf', 'info', 'label_coverage', 'label_coverage_drop', 'label_coverage_floor', 'labels_added', 'labels_in', 'labels_out', 'labels_removed', 'llm_call', 'markers_in', 'markers_out', 'n_violations', 'name', 'no run-logs given', 'ok', 'policy_decision', 'policy_version', 'redacted', 'redaction', 'regressed', 'regression', 'removed', 'rule', 'rule_fire_counts', 'rule_line', 'rules_newly_firing', 'status', 'step', 'str | Path', 'tool_call', 'tools_added', 'tools_removed', 'utf-8', 'violation', 'warning', '•', 'ℹ', '⚠', '✗']

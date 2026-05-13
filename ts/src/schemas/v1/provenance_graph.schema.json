@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flowwarden.dev/specs/fw-ifc/v1/schemas/provenance_graph.schema.json",
+  "title": "Flowwarden Provenance Graph v1",
+  "description": "Wire format v1 for a single content-addressed provenance graph bundle emitted by flowwarden.provenance.store. schema_version uses 'major.minor' notation; only additive changes are permitted within v1.x; breaking changes create a v2 schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "object_type",
+    "run_id",
+    "nodes",
+    "edges",
+    "label_inheritance"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Schema major.minor. Additive changes keep 1.x; breaking changes bump to 2.0."
+    },
+    "object_type": {
+      "type": "string",
+      "const": "flowwarden.provenance.graph",
+      "description": "Object-kind discriminator."
+    },
+    "flowwarden_version": {
+      "type": "string",
+      "description": "The flowwarden package version that produced this object. Optional; omitted in tests for determinism.",
+      "minLength": 1
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable per-run identifier."
+    },
+    "nodes": {
+      "type": "array",
+      "description": "Provenance DAG nodes. Writers MUST sort by id for a stable content hash.",
+      "items": { "$ref": "#/$defs/node" }
+    },
+    "edges": {
+      "type": "array",
+      "description": "Provenance DAG edges. Writers MUST sort by (from, to, channel) for a stable content hash.",
+      "items": { "$ref": "#/$defs/edge" }
+    },
+    "label_inheritance": {
+      "type": "array",
+      "description": "Per-byte-range label inheritance entries used by flowwarden trace --explain.",
+      "items": { "$ref": "#/$defs/label_inheritance" }
+    }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "name", "labels_in", "labels_out"],
+      "properties": {
+        "id":   { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["tool_call", "llm_call", "input", "sink"] },
+        "name": { "type": "string" },
+        "labels_in":   { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "labels_out":  { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "markers_in":  { "type": "array", "items": { "type": "string" } },
+        "markers_out": { "type": "array", "items": { "type": "string" } },
+        "byte_range": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "integer", "minimum": 0 }
+            }
+          ]
+        },
+        "policy_decision": { "type": ["string", "null"] },
+        "metadata": { "type": "object" }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "labels", "channel"],
+      "properties": {
+        "from":    { "type": "string", "minLength": 1 },
+        "to":      { "type": "string", "minLength": 1 },
+        "labels":  { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "channel": { "type": "string" },
+        "byte_range": {
+          "description": "Half-open output byte range [lo, hi) contributed by this edge. Optional.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": { "type": "integer", "minimum": 0 }
+            }
+          ]
+        }
+      }
+    },
+    "label_inheritance": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["output_bytes", "labels"],
+      "properties": {
+        "output_bytes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "labels": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

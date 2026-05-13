@@ -1,0 +1,21 @@
+{
+  "expected": {
+    "canonical": {
+      "attrs": [],
+      "level": "internal",
+      "name": "pii",
+      "role": null
+    },
+    "canonical_json": "{\"attrs\":[],\"level\":\"internal\",\"name\":\"pii\",\"role\":null}",
+    "digest_sha256": "06ffd6ec9b54623c8205e6254a7f6f92729f4e97741ce9d23add7a6283520826"
+  },
+  "inputs": {
+    "python_repr": "Label('pii')"
+  },
+  "meta": {
+    "description": "A bare Label with name only; default level; no role; empty attrs.",
+    "kind": "label-lattice",
+    "name": "01-label-minimal",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

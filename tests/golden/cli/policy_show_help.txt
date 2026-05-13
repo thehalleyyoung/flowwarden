@@ -1,0 +1,8 @@
+usage: flowwarden policy show [-h] [--json] name
+
+positional arguments:
+  name
+
+options:
+  -h, --help  show this help message and exit
+  --json      dump the parsed policy IR as JSON instead of raw source

@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/coverage.py
+# hypothesis_version: 6.148.7
+
+[0.0, 1000000, 'LabelCoverage', 'fallback_bytes', 'fallback_ppm', 'fallback_span_count', 'list[MarkerSpan]', 'marker_bytes', 'marker_ppm', 'marker_span_count', 'total_bytes', 'unknown_bytes', 'unknown_ppm', 'utf-8']

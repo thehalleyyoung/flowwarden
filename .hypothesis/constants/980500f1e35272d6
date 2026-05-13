@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/kafka_ingestion.py
+# hypothesis_version: 6.148.7
+
+[0.1, 5.0, 100, 500, 10000, ',', 'BoundedIngestQueue', 'IngestStats', 'IngestWorker', 'KafkaIngestConfig', 'KafkaTraceIngester', 'MockKafkaConsumer', 'TraceRecord', 'auto_offset_reset', 'bootstrap_servers', 'drop_oldest', 'group_id', 'ingest-worker', 'kafka-ingest', 'latest', 'localhost:9092', 'max_poll_records', 'max_queue_size', 'maxsize must be ≥ 1', 'poll_timeout_ms', 'rag-traces', 'ragdoctor-ingest', 'replay_offset', 'topic', 'utf-8', 'value']

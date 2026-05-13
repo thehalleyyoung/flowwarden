@@ -1,0 +1,6 @@
+metric,value
+throughput_events_per_sec,475794.5
+observe_event_p50_us,1.375
+observe_event_p95_us,1.917
+observe_event_p99_us,3.083
+iters,3000

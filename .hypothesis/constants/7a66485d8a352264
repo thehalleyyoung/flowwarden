@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/latency_budget.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.5, 0.9, 0.95, 0.99, 1.0, 1000.0, 'LatencyRecorder', 'LatencySummary', 'LatencyTimer', 'count', 'max_ms', 'mean_ms', 'min_ms', 'p50_ms', 'p90_ms', 'p95_ms', 'p99_ms', 'percentile', 'target_ms', 'within_budget']

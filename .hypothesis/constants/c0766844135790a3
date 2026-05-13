@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/anthropic.py
+# hypothesis_version: 6.148.7
+
+[401, 403, 429, 500, 600, 1024, 'anthropic', 'auth', 'citations', 'content', 'context', 'create', 'data', 'document', 'enabled', 'fallback', 'headers', 'hits', 'media_type', 'messages', 'overloaded', 'permission', 'rate limit', 'rate_limit', 'response', 'retry-after', 'role', 'server_error', 'source', 'status_code', 'stream', 'system', 'text', 'text/plain', 'timed out', 'timeout', 'title', 'type', 'user']

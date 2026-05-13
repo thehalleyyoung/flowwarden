@@ -1,0 +1,53 @@
+// flowwarden Sidechannel Marker Grammar — Lark grammar (v1)
+//
+// Canonical surface syntax for the *visible-XML* marker dialect used by
+// :mod:`flowwarden.sidechannel`. A document is a sequence of free text
+// and ``<fw:span ...>...</fw:span>`` elements; spans may nest
+// arbitrarily and may carry any number of double-or-single-quoted
+// attributes.
+//
+// BNF sketch:
+//
+//   document  := chunk*
+//   chunk     := span | TEXT
+//   span      := OPEN_TAG attr* WS? GT chunk* CLOSE_TAG
+//   attr      := WS NAME EQ VALUE
+//
+// Required runtime invariants — that a span carries an ``id="…"`` and
+// a ``labels="…"`` attribute — are enforced *outside* the grammar by
+// :func:`flowwarden.marker_grammar.validate_markers` so that this file
+// stays a faithful description of the wire syntax.
+
+start: chunk*
+
+chunk: span
+     | TEXT
+
+span: OPEN_TAG attr* WS? GT chunk* CLOSE_TAG
+
+attr: WS NAME EQ VALUE
+
+// ------------------------------------------------------------------
+// Terminals
+// ------------------------------------------------------------------
+
+// Literal opening of a span tag. Higher priority than TEXT so the
+// Earley scanner does not attempt to absorb ``<fw:span`` into a TEXT
+// run.
+OPEN_TAG.3: /<fw:span(?=[\s>])/
+
+// Closing tag — kept distinct so a stray ``</fw:span>`` is a syntax
+// error rather than silently becoming text.
+CLOSE_TAG.3: /<\/fw:span\s*>/
+
+GT: ">"
+EQ: "="
+
+NAME: /[A-Za-z_][A-Za-z0-9_:.-]*/
+VALUE: /"[^"<>]*"|'[^'<>]*'/
+
+WS: /[ \t\r\n]+/
+
+// Free text: anything other than a ``<fw:span`` open or ``</fw:span>``
+// close. Lone ``<`` followed by anything else (e.g. ``<b>``) is text.
+TEXT: /([^<]|<(?!\/?fw:span(?=[\s>])))+/

@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/proxy_frameworks.py
+# hypothesis_version: 6.148.7
+
+[0.0, '_vercel_query', 'answer', 'content', 'delta', 'documents', 'file_name', 'generation', 'id', 'k', 'langchain4j', 'llamaindex-ts', 'message', 'message.content', 'messages', 'metadata', 'node', 'nodes', 'role', 'score', 'source', 'sourceId', 'sources', 'spring-ai', 'text', 'user', 'userMessage', 'vercel-ai']

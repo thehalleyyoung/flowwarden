@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0",
+  "flowwarden_version": "<VERSION>",
+  "root": "<ROOT>",
+  "policy": {
+    "path": "tests/fixtures/static_suite/secret_llm/policy.fw",
+    "sha256": "b9203a7520960d1adf6ac7e0d8ccf1abd8a7f440e9473a714fbff06f3c069b1b"
+  },
+  "tools": [
+    {
+      "name": "read_api_key",
+      "file": "app.py",
+      "line": 13,
+      "returns": "SECRET",
+      "accepts": {},
+      "return_labels": [
+        {
+          "name": "secret",
+          "raw": "Label('secret', level='restricted')",
+          "attrs": {
+            "level": "restricted"
+          }
+        }
+      ],
+      "accept_labels": {}
+    },
+    {
+      "name": "chat_completion",
+      "file": "app.py",
+      "line": 18,
+      "returns": null,
+      "accepts": {},
+      "return_labels": [],
+      "accept_labels": {}
+    }
+  ],
+  "flows": [
+    {
+      "source_tool": "read_api_key",
+      "sink_tool": "chat_completion",
+      "sink_arg": "prompt",
+      "labels": [
+        "secret"
+      ],
+      "via": [
+        "key"
+      ],
+      "file": "app.py",
+      "line": 24
+    }
+  ],
+  "violations": [
+    {
+      "rule_id": "FW0010",
+      "level": "error",
+      "message": "Forbidden flow: read_api_key -> chat_completion (arg=prompt, labels=[secret])  blocked by `forbid label(secret) flow_to tool(chat_completion).` (policy.fw:1)",
+      "rule": "forbid label(secret) flow_to tool(chat_completion).",
+      "policy_line": 1,
+      "file": "app.py",
+      "line": 24,
+      "source_tool": "read_api_key",
+      "sink_tool": "chat_completion",
+      "sink_arg": "prompt",
+      "labels": [
+        "secret"
+      ]
+    }
+  ],
+  "summary": {
+    "tool_count": 2,
+    "flow_count": 1,
+    "violation_count": 1,
+    "error_count": 1,
+    "warning_count": 0
+  }
+}

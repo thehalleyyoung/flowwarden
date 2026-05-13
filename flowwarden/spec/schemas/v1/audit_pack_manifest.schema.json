@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flowwarden.dev/specs/fw-ifc/v1/schemas/audit_pack_manifest.schema.json",
+  "title": "Flowwarden Audit-Pack Manifest v1",
+  "description": "JSON schema for the manifest.json document embedded at the root of a flowwarden audit-pack tarball (.tar.gz). The document contains a 'manifest' object (the auditable payload) and an optional 'signature_chain' array for Ed25519 provenance.",
+  "type": "object",
+  "required": ["manifest"],
+  "additionalProperties": false,
+  "properties": {
+    "manifest": { "$ref": "#/$defs/manifest_body" },
+    "signature_chain": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/signature_chain_entry" },
+      "default": []
+    }
+  },
+  "$defs": {
+    "manifest_body": {
+      "type": "object",
+      "required": [
+        "schema",
+        "pack_id",
+        "created_at",
+        "flowwarden_version",
+        "runs",
+        "orphan_attestations",
+        "policies",
+        "calibration_files",
+        "contents"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "type": "string",
+          "const": "flowwarden.audit_pack.v1",
+          "description": "Schema discriminator — always 'flowwarden.audit_pack.v1'."
+        },
+        "pack_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "UUID v4 uniquely identifying this audit pack."
+        },
+        "created_at": {
+          "type": "string",
+          "description": "ISO 8601 datetime when the pack was created (UTC)."
+        },
+        "flowwarden_version": {
+          "type": "string",
+          "description": "flowwarden package version string (PEP 440)."
+        },
+        "runs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/run_entry" },
+          "description": "One entry per agent run bundled in this pack."
+        },
+        "orphan_attestations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/orphan_attestation_entry" },
+          "description": "Attestation files with no matching run-log."
+        },
+        "policies": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Archive paths of .fw policy files included in this pack."
+        },
+        "calibration_files": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Archive paths of calibration files included in this pack."
+        },
+        "contents": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/content_entry" },
+          "description": "Sorted list of every file in the tarball (excluding manifest.json itself)."
+        }
+      }
+    },
+    "run_entry": {
+      "type": "object",
+      "required": ["run_id", "runlog"],
+      "additionalProperties": true,
+      "properties": {
+        "run_id": {
+          "oneOf": [
+            { "type": "string", "minLength": 1 },
+            { "type": "null" }
+          ],
+          "description": "run_id extracted from the run-log, or null when parsing failed."
+        },
+        "runlog": {
+          "type": "string",
+          "description": "Archive path of the run-log file."
+        },
+        "attestation": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "null" }
+          ],
+          "description": "Archive path of the attestation file, or null."
+        },
+        "has_attestation": {
+          "type": "boolean",
+          "description": "True when a matching attestation was bundled (may be absent in older packs)."
+        },
+        "warning": {
+          "type": "string",
+          "description": "Optional warning message (e.g. missing attestation)."
+        }
+      }
+    },
+    "orphan_attestation_entry": {
+      "type": "object",
+      "required": ["attestation_path"],
+      "additionalProperties": true,
+      "properties": {
+        "attestation_path": {
+          "type": "string",
+          "description": "Archive path of the orphan attestation file."
+        }
+      }
+    },
+    "content_entry": {
+      "type": "object",
+      "required": ["archive_path", "sha256"],
+      "additionalProperties": true,
+      "properties": {
+        "archive_path": {
+          "type": "string",
+          "description": "Path inside the tarball."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^(sha256:)?[0-9a-f]{64}$",
+          "description": "Hex-encoded SHA-256 digest, optionally prefixed with 'sha256:'."
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Byte length of the file."
+        },
+        "kind": {
+          "type": "string",
+          "description": "Content category (e.g. 'runlog', 'attestation', 'policy', 'calibration')."
+        }
+      }
+    },
+    "signature_chain_entry": {
+      "type": "object",
+      "required": ["did", "signature", "body_sha256"],
+      "additionalProperties": true,
+      "properties": {
+        "did": {
+          "type": "string",
+          "description": "DID of the signing key."
+        },
+        "signature": {
+          "type": "string",
+          "description": "Hex-encoded Ed25519 signature over the manifest body."
+        },
+        "body_sha256": {
+          "type": "string",
+          "description": "SHA-256 of the canonicalised manifest body that was signed."
+        }
+      }
+    }
+  }
+}

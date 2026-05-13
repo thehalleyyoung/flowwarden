@@ -1,0 +1,15 @@
+usage: flowwarden trace-filter [-h] [--tool TOOL_NAME]
+                               [--decision {ALLOW,FORBID,AUDIT}]
+                               [--output OUT.jsonl]
+                               runlog
+
+positional arguments:
+  runlog                path to the run-log JSONL file
+
+options:
+  -h, --help            show this help message and exit
+  --tool TOOL_NAME      keep only tool_call events where name matches this
+                        pattern
+  --decision {ALLOW,FORBID,AUDIT}
+                        keep only tool_call events with this policy decision
+  --output OUT.jsonl    write filtered log to this path (default: stdout)

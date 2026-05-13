@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/rollup.py
+# hypothesis_version: 6.148.7
+
+[0.0, 1e-09, 0.05, 0.2, 1.0, 24.0, 100.0, 3600.0, 86400.0, 100, 3600, 86400, " class='crit'", " class='ok'", " class='warn'", '## Top regressions', '%Y-%m-%d %H:%M UTC', '&', '&amp;', '&gt;', '&lt;', '.', '<', '</body></html>', '</head><body>', '</ol>', '</table>', '</ul>', '<ul>', '>', 'AxisAggregate', 'DriftSignal', 'ExpectedValueItem', 'PERIOD_SECONDS', 'RegressionRanking', 'RollupReport', 'aggregates', 'biweekly', 'breach_rate', 'compute_rollup', 'coverage_axes', 'critical', 'd', 'daily', 'drift', 'expected_value', 'h', 'headroom', 'hourly', 'info', 'm', 'metadata', 'monthly', 'n_breach_runs', 'n_probes', 'n_runs', 'parse_period', 'period', 'period_seconds', 'quarterly', 'rollup_to_html', 's', 'top_regressions', 'w', 'warn', 'weekly', 'window_end', 'window_start', '—']

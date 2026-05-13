@@ -1,0 +1,17 @@
+- id: flowwarden-policy-lint
+  name: flowwarden policy lint
+  description: Lint flowwarden .fw policy files for unused predicates, shadowed rules, unreachable allow clauses, and unknown config keys.
+  language: python
+  entry: flowwarden policy lint --strict
+  files: \.fw$
+  types: [file]
+- id: flowwarden-policy-lint-diff
+  name: flowwarden policy lint (diff mode)
+  description: >
+    Lint only the .fw policy files changed between --from-ref and --to-ref,
+    or those passed as explicit paths by pre-commit.  Faster than the full
+    lint hook in repos with many policy files.
+  language: python
+  entry: python -m flowwarden.integrations.pre_commit --strict
+  files: \.fw$
+  types: [file]

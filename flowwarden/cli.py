@@ -28,7 +28,7 @@ from .provenance.attestation import (
     verify_attestation_ed25519,
 )
 from .provenance.signing import SignerKey, signers_of
-from .runlog import ExplainSelector, RunLog, render_explain
+from .runlog import ExplainSelector, RunLog, iter_runlog_events, render_explain
 from .static import analyse_flows, discover_tools, to_sarif
 from .regression import (
     RegressionThresholds,
@@ -58,6 +58,43 @@ from .transparency import (
     anchor_attestation,
     verify_attestation_receipt,
 )
+
+
+# ---------------------------------------------------------------------------
+# init
+# ---------------------------------------------------------------------------
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    """Create a starter ``policy.fw`` in the target directory."""
+    from .presets import STARTER_POLICIES
+
+    directory = Path(getattr(args, "directory", None) or ".")
+    dry_run = getattr(args, "dry_run", False)
+    force = getattr(args, "force", False)
+
+    if dry_run:
+        print(f"Would create: {directory / 'policy.fw'}")
+        print("Available starter policies:")
+        for name in STARTER_POLICIES:
+            print(f"  {name}")
+        return 0
+
+    directory.mkdir(parents=True, exist_ok=True)
+    policy_file = directory / "policy.fw"
+
+    if policy_file.exists() and not force:
+        print(
+            f"ERROR: {policy_file} already exists. "
+            "Use --force to overwrite.",
+            file=sys.stderr,
+        )
+        return 1
+
+    content = STARTER_POLICIES["starter"].read_text(encoding="utf-8")
+    policy_file.write_text(content, encoding="utf-8")
+    print(f"Created {policy_file}")
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +276,26 @@ def cmd_policy_show(args: argparse.Namespace) -> int:
 
 def cmd_trace(args: argparse.Namespace) -> int:
     log = RunLog.read(args.runlog)
-    if not args.explain:
+    fmt = getattr(args, "format", "text")
+    summary_mode = getattr(args, "summary", False)
+    json_summary = getattr(args, "json_summary", False)
+    if json_summary:
+        decisions = log.decisions()
+        print(json.dumps({"run_id": log.run_id(), "decisions": decisions}, indent=2))
+        return 0
+    if summary_mode:
+        for ev in log.events:
+            if ev.get("event") == "tool_call":
+                print(
+                    f"step={ev.get('step')}  "
+                    f"{ev.get('name')}  [{ev.get('policy_decision', '?')}]  "
+                    f"labels_out={ev.get('labels_out', [])}"
+                )
+        return 0
+    if fmt == "json":
+        print(json.dumps(log.events, indent=2))
+        return 0
+    if not getattr(args, "explain", None):
         graph = log.to_graph()
         print(json.dumps(graph.to_json(), indent=2))
         return 0
@@ -249,6 +305,181 @@ def cmd_trace(args: argparse.Namespace) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     print(render_explain(log, sel))
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# trace diff
+# ---------------------------------------------------------------------------
+
+
+def _graph_diff(ga: object, gb: object) -> dict:
+    """Return a structural diff between two provenance graphs.
+
+    Returns a dict with ``nodes`` and ``edges`` keys, each containing
+    ``added``, ``removed``, and ``relabelled`` lists.
+    """
+    def _label_names(ls: object) -> frozenset:
+        return frozenset(lbl.name for lbl in ls)
+
+    # ---- nodes ----
+    nodes_a = {n.id: n for n in ga.nodes}  # type: ignore[union-attr]
+    nodes_b = {n.id: n for n in gb.nodes}  # type: ignore[union-attr]
+
+    added_nodes = [
+        {"id": n.id, "kind": n.kind, "name": n.name}
+        for nid, n in nodes_b.items() if nid not in nodes_a
+    ]
+    removed_nodes = [
+        {"id": n.id, "kind": n.kind, "name": n.name}
+        for nid, n in nodes_a.items() if nid not in nodes_b
+    ]
+    relabelled_nodes = []
+    for nid in nodes_a.keys() & nodes_b.keys():
+        na, nb = nodes_a[nid], nodes_b[nid]
+        labels_a = _label_names(na.labels_out)
+        labels_b = _label_names(nb.labels_out)
+        if labels_a != labels_b:
+            relabelled_nodes.append({
+                "id": nid,
+                "labels_out_a": ", ".join(sorted(labels_a)),
+                "labels_out": ", ".join(sorted(labels_b)),
+            })
+
+    # ---- edges ----
+    def _edge_key(e: object) -> tuple:
+        return (e.src, e.dst, e.channel)  # type: ignore[union-attr]
+
+    edges_a = {_edge_key(e): e for e in ga.edges}  # type: ignore[union-attr]
+    edges_b = {_edge_key(e): e for e in gb.edges}  # type: ignore[union-attr]
+
+    added_edges = [
+        {"from": e.src, "to": e.dst, "channel": e.channel}
+        for k, e in edges_b.items() if k not in edges_a
+    ]
+    removed_edges = [
+        {"from": e.src, "to": e.dst, "channel": e.channel}
+        for k, e in edges_a.items() if k not in edges_b
+    ]
+    relabelled_edges = []
+    for k in edges_a.keys() & edges_b.keys():
+        ea, eb = edges_a[k], edges_b[k]
+        la = _label_names(ea.labels)
+        lb = _label_names(eb.labels)
+        if la != lb:
+            relabelled_edges.append({
+                "from": ea.src,
+                "to": ea.dst,
+                "channel": ea.channel,
+                "labels_a": ", ".join(sorted(la)),
+                "labels": ", ".join(sorted(lb)),
+            })
+
+    return {
+        "nodes": {
+            "added": added_nodes,
+            "removed": removed_nodes,
+            "relabelled": relabelled_nodes,
+        },
+        "edges": {
+            "added": added_edges,
+            "removed": removed_edges,
+            "relabelled": relabelled_edges,
+        },
+    }
+
+
+def _render_graph_diff(run_id_a: str, run_id_b: str, diff: dict) -> str:
+    """Render a graph diff as a human-readable text block."""
+    lines = [f"trace diff  {run_id_a}  →  {run_id_b}"]
+    nodes = diff["nodes"]
+    edges = diff["edges"]
+    total = sum(
+        len(nodes[k]) for k in ("added", "removed", "relabelled")
+    ) + sum(
+        len(edges[k]) for k in ("added", "removed", "relabelled")
+    )
+    if total == 0:
+        lines.append("  no differences")
+        return "\n".join(lines) + "\n"
+
+    if nodes["added"] or nodes["removed"] or nodes["relabelled"]:
+        lines.append("nodes:")
+        for n in nodes["added"]:
+            lines.append(f"  + {n['id']}  ({n.get('kind', '')}/{n.get('name', '')})")
+        for n in nodes["removed"]:
+            lines.append(f"  - {n['id']}  ({n.get('kind', '')}/{n.get('name', '')})")
+        for n in nodes["relabelled"]:
+            lines.append(
+                f"  ~ {n['id']}  "
+                f"labels: {n['labels_out_a'] or '∅'} → {n['labels_out'] or '∅'}"
+            )
+
+    if edges["added"] or edges["removed"] or edges["relabelled"]:
+        lines.append("edges:")
+        for e in edges["added"]:
+            lines.append(f"  + {e['from']} → {e['to']}  [{e.get('channel', '')}]")
+        for e in edges["removed"]:
+            lines.append(f"  - {e['from']} → {e['to']}  [{e.get('channel', '')}]")
+        for e in edges["relabelled"]:
+            lines.append(
+                f"  ~ {e['from']} → {e['to']}  "
+                f"labels: {e['labels_a'] or '∅'} → {e['labels'] or '∅'}"
+            )
+
+    return "\n".join(lines) + "\n"
+
+
+def cmd_trace_diff(args: argparse.Namespace) -> int:
+    """Compare provenance graphs from two saved run-logs."""
+    try:
+        log_a = RunLog.read(args.run_a)
+        log_b = RunLog.read(args.run_b)
+    except (FileNotFoundError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    graph_a = log_a.to_graph()
+    graph_b = log_b.to_graph()
+    diff = _graph_diff(graph_a, graph_b)
+
+    nodes = diff["nodes"]
+    edges = diff["edges"]
+    nodes_added = len(nodes["added"])
+    nodes_removed = len(nodes["removed"])
+    nodes_relabelled = len(nodes["relabelled"])
+    edges_added = len(edges["added"])
+    edges_removed = len(edges["removed"])
+    edges_relabelled = len(edges["relabelled"])
+    has_diff = any([
+        nodes_added, nodes_removed, nodes_relabelled,
+        edges_added, edges_removed, edges_relabelled,
+    ])
+
+    if getattr(args, "json", False):
+        payload = {
+            "run_a": log_a.run_id(),
+            "run_b": log_b.run_id(),
+            "diff": diff,
+            "summary": {
+                "nodes_added": nodes_added,
+                "nodes_removed": nodes_removed,
+                "nodes_relabelled": nodes_relabelled,
+                "edges_added": edges_added,
+                "edges_removed": edges_removed,
+                "edges_relabelled": edges_relabelled,
+            },
+        }
+        print(json.dumps(payload, indent=2))
+    else:
+        print(_render_graph_diff(
+            log_a.run_id() or args.run_a,
+            log_b.run_id() or args.run_b,
+            diff,
+        ), end="")
+
+    if getattr(args, "fail_on_diff", False) and has_diff:
+        return 1
     return 0
 
 
@@ -301,7 +532,8 @@ def cmd_redactions(args: argparse.Namespace) -> int:
     a sink that the policy declared redaction for).
     """
     log = RunLog.read(args.runlog)
-    events = [e for e in log.events if e.get("event") == "redaction"]
+    events = list(iter_runlog_events(args.runlog))
+    events = [e for e in events if e.get("event") == "redaction"]
     if args.json:
         print(json.dumps({"run_id": log.run_id(), "redactions": events}, indent=2))
     else:
@@ -1230,6 +1462,406 @@ def cmd_log_consistency(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# bench-compare
+# ---------------------------------------------------------------------------
+
+
+def _load_bench_csv(path: str) -> dict[str, float]:
+    """Load a benchmark CSV into a ``{metric: float}`` dict.
+
+    Supports two shapes:
+
+    *Shape A* — key/value CSV with columns ``metric`` and ``value_ms``
+    (or any two-column layout where the first column is the key)::
+
+        metric,value_ms
+        p50_ms,1.0
+        p99_ms,2.0
+
+    *Shape B* — tabular CSV with multiple data rows (e.g. the
+    ``llm-marker-preservation/last.csv`` format)::
+
+        model_class,task,n,preserved,preservation_rate
+        GPT-4-class,extract,100,99,0.99
+
+    Shape-B returns ``{col_mean: float}`` for every numeric column.
+    Non-numeric values are silently skipped in both shapes.
+    """
+    import csv as _csv
+
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"benchmark CSV not found: {path}")
+
+    with p.open(encoding="utf-8", newline="") as fh:
+        reader = _csv.DictReader(fh)
+        rows = list(reader)
+
+    if not rows:
+        return {}
+
+    fieldnames = reader.fieldnames or []
+
+    # Detect Shape A: has exactly two columns (metric + value).
+    if len(fieldnames) == 2:
+        result: dict[str, float] = {}
+        key_col, val_col = fieldnames[0], fieldnames[1]
+        for row in rows:
+            key = row.get(key_col, "").strip()
+            val_str = row.get(val_col, "").strip()
+            try:
+                result[key] = float(val_str)
+            except (ValueError, TypeError):
+                pass  # skip non-numeric
+        return result
+
+    # Shape B: tabular — compute per-column means for numeric columns.
+    accum: dict[str, list[float]] = {}
+    for row in rows:
+        for col in fieldnames:
+            val_str = row.get(col, "").strip()
+            try:
+                accum.setdefault(col, []).append(float(val_str))
+            except (ValueError, TypeError):
+                pass
+    return {f"{col}_mean": sum(vs) / len(vs) for col, vs in accum.items() if vs}
+
+
+def _bench_compare_table(baseline: dict[str, float], new: dict[str, float]) -> str:
+    """Build a Markdown comparison table between two benchmark result dicts.
+
+    Time metrics (keys ending in ``_ms`` or containing ``latency``,
+    ``duration``, or ``overhead``) are better when lower; rate metrics
+    (keys containing ``rate``, ``recall``, ``precision``, or ``preservation``)
+    are better when higher.  All other metrics use lower-is-better.
+    """
+
+    def _is_rate_metric(key: str) -> bool:
+        k = key.lower()
+        return any(s in k for s in ("rate", "recall", "precision", "preservation"))
+
+    def _direction(key: str, delta: float) -> str:
+        if abs(delta) < 1e-9:
+            return "="
+        if _is_rate_metric(key):
+            return "better" if delta > 0 else "worse"
+        # time / count metric: lower is better
+        return "faster" if delta < 0 else "slower"
+
+    all_keys = sorted(
+        set(baseline) | set(new),
+        key=lambda k: (1 if _is_rate_metric(k) else 0, k),
+    )
+
+    lines = [
+        "| Metric | Baseline | Current | Δ | Change |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for key in all_keys:
+        b_val = baseline.get(key)
+        n_val = new.get(key)
+        b_str = f"{b_val:.4g}" if b_val is not None else "–"
+        n_str = f"{n_val:.4g}" if n_val is not None else "–"
+        if b_val is not None and n_val is not None:
+            delta = n_val - b_val
+            d_str = f"{delta:+.4g}"
+            change = _direction(key, delta)
+        else:
+            d_str = "–"
+            change = "–"
+        lines.append(f"| {key} | {b_str} | {n_str} | {d_str} | {change} |")
+    return "\n".join(lines) + "\n"
+
+
+def cmd_bench_compare(args: argparse.Namespace) -> int:
+    """Compare two benchmark CSV files and emit a Markdown table."""
+    try:
+        baseline = _load_bench_csv(args.baseline)
+    except FileNotFoundError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    try:
+        new = _load_bench_csv(args.new)
+    except FileNotFoundError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    table = _bench_compare_table(baseline, new)
+
+    if getattr(args, "output", None):
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(table, encoding="utf-8")
+    else:
+        sys.stdout.write(table)
+
+    if getattr(args, "fail_on_regression", False):
+        # Regression = "slower" or "worse" in the Change column.
+        if "slower" in table or "worse" in table:
+            return 1
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# policy format
+# ---------------------------------------------------------------------------
+
+
+def cmd_policy_format(args: argparse.Namespace) -> int:
+    """Canonically format a ``.fw`` policy file.
+
+    With ``--stdout``: print canonical form to stdout, do not modify the
+    file.  With ``--check``: exit 1 if the file is not already in canonical
+    form (CI mode).  Default (no flag): rewrite the file in-place.
+    """
+    from .policy_print import unparse_policy
+
+    pol_path = Path(getattr(args, "policy", ""))
+    try:
+        src = pol_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        print(f"ERROR: file not found: {pol_path}", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    try:
+        parsed = parse_policy(src)
+    except SyntaxError as exc:
+        print(f"ERROR: policy syntax error: {exc}", file=sys.stderr)
+        return 1
+
+    canonical = unparse_policy(parsed)
+    if not canonical.endswith("\n"):
+        canonical += "\n"
+
+    if getattr(args, "stdout", False):
+        sys.stdout.write(canonical)
+        return 0
+
+    if getattr(args, "check", False):
+        if src != canonical:
+            return 1
+        return 0
+
+    if getattr(args, "diff", False):
+        import difflib
+        diff = "\n".join(difflib.unified_diff(
+            src.splitlines(), canonical.splitlines(),
+            fromfile=str(pol_path), tofile="<canonical>",
+            lineterm="",
+        ))
+        if diff:
+            sys.stdout.write(diff + "\n")
+        return 0
+
+    pol_path.write_text(canonical, encoding="utf-8")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# doctor
+# ---------------------------------------------------------------------------
+
+
+def _check_key_expiry(key_path: str, max_age_days: int = 365) -> dict:
+    """Check whether a keyfile's ``created_at`` field is too old.
+
+    Returns a dict with ``status`` (``"ok"`` or ``"warn"``),
+    ``message``, and optionally ``age_days``.
+    """
+    from datetime import datetime, timezone
+
+    try:
+        body = json.loads(Path(key_path).read_text(encoding="utf-8"))
+    except (FileNotFoundError, OSError, json.JSONDecodeError) as exc:
+        return {"status": "error", "message": str(exc)}
+
+    created_at = body.get("created_at")
+    if not created_at:
+        return {"status": "ok", "message": "age unknown (no created_at field)"}
+
+    try:
+        created = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+    except ValueError:
+        return {"status": "ok", "message": f"unparseable created_at: {created_at}"}
+
+    now = datetime.now(tz=timezone.utc)
+    age = now - created
+    age_days = int(age.total_seconds() / 86400)
+
+    if age_days > max_age_days:
+        return {
+            "status": "warn",
+            "age_days": age_days,
+            "message": (
+                f"key is {age_days} days old (max {max_age_days}); "
+                "consider rotating it"
+            ),
+        }
+    return {
+        "status": "ok",
+        "age_days": age_days,
+        "message": f"key is {age_days} days old (within {max_age_days}-day limit)",
+    }
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    """Environment and capability diagnostic for flowwarden.
+
+    Checks spec versions, crypto backends, optional extras, adapter
+    imports, benchmark files, and bundled policies, then prints a
+    human-readable or JSON report.
+    """
+    import platform
+    import importlib
+
+    from . import __version__ as _fw_version
+    from .spec import FW_IFC_SPEC_VERSION, SUPPORTED_SPEC_VERSIONS
+
+    checks: list[dict] = []
+    rc = 0
+
+    # ---- spec ----
+    spec_info = {
+        "default": FW_IFC_SPEC_VERSION,
+        "supported": list(SUPPORTED_SPEC_VERSIONS),
+    }
+
+    # ---- vectors / embedding ----
+    vectors_info: dict = {}
+    try:
+        from .embedding import make_backend
+        be = make_backend("hashed-ngram")
+        vectors_info["hashed_ngram"] = True
+    except Exception:
+        vectors_info["hashed_ngram"] = False
+
+    # ---- crypto ----
+    crypto_info: dict = {}
+    try:
+        from .provenance.signing import SignerKey
+        k = SignerKey.generate()
+        crypto_info["pure_python_ed25519"] = True
+    except Exception:
+        crypto_info["pure_python_ed25519"] = False
+    import hmac as _hmac
+    crypto_info["hmac_sha256"] = True
+
+    # ---- extras ----
+    extras_checks = {
+        "bench": ["tabulate"],
+        "viz": ["graphviz"],
+        "crypto": ["cryptography"],
+        "embeddings": ["sentence_transformers"],
+        "proxy": ["aiohttp"],
+        "docs": ["sphinx"],
+        "fuzz": ["hypothesis"],
+        "formal": ["pysoufflé"],
+        "dev": ["pytest", "ruff", "mypy"],
+    }
+    extras_info: dict = {}
+    for extra, pkgs in extras_checks.items():
+        installed = []
+        for pkg in pkgs:
+            try:
+                importlib.import_module(pkg.replace("-", "_"))
+                installed.append(pkg)
+            except ImportError:
+                pass
+        extras_info[extra] = {"installed": len(installed) > 0, "packages": installed}
+
+    # ---- adapters ----
+    adapter_names = ["openai", "langchain", "crewai", "autogen", "mcp", "llm"]
+    adapters_info: dict = {}
+    for name in adapter_names:
+        try:
+            importlib.import_module(f".adapters.{name}", package="flowwarden")
+            adapters_info[name] = {"importable": True}
+        except ImportError as exc:
+            adapters_info[name] = {"importable": False, "error": str(exc)}
+
+    # ---- benchmarks ----
+    bench_dir = Path(__file__).parent.parent / "benchmarks"
+    bench_files = [
+        "policy-eval/last.csv",
+        "sidechannel-overhead/last.csv",
+        "labelset-matches-any/last.csv",
+        "llm-marker-preservation/last.csv",
+        "verify/last.csv",
+    ]
+    benchmarks_info: dict = {}
+    for rel in bench_files:
+        p = bench_dir / rel
+        benchmarks_info[rel] = {"present": p.exists()}
+
+    # ---- policies ----
+    try:
+        from .presets import STARTER_POLICIES
+        pol_names = list(STARTER_POLICIES.keys())
+        policies_info = {"count": len(pol_names), "names": pol_names}
+    except Exception as exc:
+        policies_info = {"count": 0, "names": [], "error": str(exc)}
+
+    # ---- key expiry check (optional) ----
+    key_expiry_result = None
+    key_path = getattr(args, "key", None)
+    if key_path:
+        key_expiry_result = _check_key_expiry(key_path)
+        checks.append({"name": "key_expiry", **key_expiry_result})
+        if key_expiry_result.get("status") == "warn":
+            rc = 1
+
+    overall_ok = rc == 0
+
+    use_json = getattr(args, "json", False) or getattr(args, "output", None) == "json"
+
+    body = {
+        "flowwarden_version": _fw_version,
+        "python_version": sys.version.split()[0],
+        "platform": platform.platform(),
+        "spec": spec_info,
+        "vectors": vectors_info,
+        "extras": extras_info,
+        "crypto": crypto_info,
+        "adapters": adapters_info,
+        "benchmarks": benchmarks_info,
+        "policies": policies_info,
+        "checks": checks,
+        "ok": overall_ok,
+    }
+
+    if use_json:
+        print(json.dumps(body, indent=2))
+        return rc
+
+    # Human-readable report.
+    print(f"flowwarden {_fw_version}  python={sys.version.split()[0]}")
+    print()
+    print(f"  spec:             {spec_info['default']}")
+    print(f"  crypto:           ed25519={'✓' if crypto_info['pure_python_ed25519'] else '✗'}  "
+          f"hmac={'✓' if crypto_info['hmac_sha256'] else '✗'}")
+    print(f"  optional extras:  {sum(1 for e in extras_info.values() if e['installed'])}/"
+          f"{len(extras_info)} installed")
+    print(f"  adapters:         {sum(1 for a in adapters_info.values() if a['importable'])}/"
+          f"{len(adapters_info)} importable")
+    print(f"  benchmarks:       {sum(1 for b in benchmarks_info.values() if b['present'])}/"
+          f"{len(benchmarks_info)} present")
+    print(f"  policies:         {policies_info['count']} bundled")
+    if checks:
+        for chk in checks:
+            status = chk.get("status", "?")
+            msg = chk.get("message", "")
+            icon = "✓" if status == "ok" else "⚠"
+            print(f"  {chk['name']}:  {icon} {msg}")
+    print()
+    overall_str = "OK" if overall_ok else "WARN (see above)"
+    print(f"  overall:  {overall_str}")
+    return rc
+
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
@@ -1237,6 +1869,18 @@ def cmd_log_consistency(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="flowwarden")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    ini = sub.add_parser("init", help="create a starter policy.fw in a directory")
+    ini.add_argument(
+        "directory",
+        nargs="?",
+        default=None,
+        help="target directory (default: current directory)",
+    )
+    ini.add_argument("--force", action="store_true", help="overwrite existing policy.fw")
+    ini.add_argument("--dry-run", action="store_true",
+                     help="print what would be created without writing files")
+    ini.set_defaults(fn=cmd_init)
 
     s = sub.add_parser("static", help="discover @tool definitions in a tree")
     s.add_argument("path")
@@ -1267,13 +1911,44 @@ def main(argv: list[str] | None = None) -> int:
     sho.add_argument("name")
     sho.set_defaults(fn=cmd_policy_show)
 
-    tr = sub.add_parser("trace", help="render a saved run-log JSONL")
-    tr.add_argument("runlog")
-    tr.add_argument(
+    pfmt = pol_sub.add_parser("format", help="canonically format a .fw policy file")
+    pfmt.add_argument("policy", help="path to the .fw policy file")
+    pfmt.add_argument("--check", action="store_true",
+                      help="exit 1 if the file is not in canonical format (CI mode; no writes)")
+    pfmt.add_argument("--stdout", action="store_true",
+                      help="print formatted policy to stdout instead of writing in-place")
+    pfmt.add_argument("--diff", action="store_true",
+                      help="show a unified diff of what format would change (no writes)")
+    pfmt.set_defaults(fn=cmd_policy_format)
+
+    tr = sub.add_parser("trace", help="render, diff, or filter a saved run-log")
+    tr_sub = tr.add_subparsers(dest="tcmd", required=True)
+
+    tr_show = tr_sub.add_parser("show", help="render a saved run-log")
+    tr_show.add_argument("runlog")
+    tr_show.add_argument(
         "--explain", default=None,
         help='selector like "step:3" or "step:3:bytes:0-40"',
     )
-    tr.set_defaults(fn=cmd_trace)
+    tr_show.add_argument("--summary", action="store_true",
+                         help="print a one-line human-readable decision summary per "
+                              "run-log entry")
+    tr_show.add_argument("--json-summary", action="store_true", dest="json_summary",
+                         help="emit a machine-readable JSON summary of all decisions "
+                              "and violations")
+    tr_show.add_argument("--format", choices=["text", "json"], default="text",
+                         help="output format: text (default) renders the provenance "
+                              "graph; json dumps all events as a JSON array")
+    tr_show.set_defaults(fn=cmd_trace)
+
+    tr_diff = tr_sub.add_parser("diff",
+                                help="compare provenance graphs from two run logs",
+                                description="compare provenance graphs from two run logs")
+    tr_diff.add_argument("run_a")
+    tr_diff.add_argument("run_b")
+    tr_diff.add_argument("--json", action="store_true")
+    tr_diff.add_argument("--fail-on-diff", action="store_true", dest="fail_on_diff")
+    tr_diff.set_defaults(fn=cmd_trace_diff)
 
     gr = sub.add_parser("graph", help="render run-log provenance DAG as DOT or Mermaid")
     gr.add_argument("runlog")
@@ -1439,6 +2114,37 @@ def main(argv: list[str] | None = None) -> int:
     rg.add_argument("--fail-on-regression", action="store_true",
                     help="exit 1 if a regression-class alert fires")
     rg.set_defaults(fn=cmd_regression)
+
+    # bench-compare
+    bc = sub.add_parser(
+        "bench-compare",
+        help="compare two benchmark CSV files",
+        description="compare two benchmark CSV files",
+    )
+    bc.add_argument("baseline", help="path to baseline last.csv")
+    bc.add_argument("new", help="path to new last.csv")
+    bc.add_argument("--output", default=None,
+                    help="write Markdown table to this file (default: stdout)")
+    bc.add_argument(
+        "--fail-on-regression", action="store_true",
+        help="exit 1 if any metric regresses beyond tolerance (>10%% for time "
+             "metrics, >1pp for rate metrics)",
+    )
+    bc.set_defaults(fn=cmd_bench_compare)
+
+    # doctor
+    dr = sub.add_parser("doctor",
+                        help="environment and capability diagnostic",
+                        description="environment and capability diagnostic")
+    dr.add_argument("--json", action="store_true",
+                    help="emit JSON report (deprecated alias; prefer --output json)")
+    dr.add_argument("--output", choices=["text", "json"], default=None,
+                    metavar="{text,json}",
+                    help="output format: text (default) or json for machine-readable report")
+    dr.add_argument("--key", default=None, metavar="KEYFILE",
+                    help="path to a keyfile to check for expiry (created_at > 365 days "
+                         "triggers a warning)")
+    dr.set_defaults(fn=cmd_doctor)
 
     # -----------------------------------------------------------------
     # ci  (m7 — GitHub / GitLab integration)

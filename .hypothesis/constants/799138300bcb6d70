@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/sidechannel.py
+# hypothesis_version: 6.148.5
+
+[0.0, 0.6, 1.0, 1.5, ',', '1', '</fw:span>', 'MarkerSpan', 'Sidechannel', '[', '[A-Za-z0-9_]+', '[^a-z0-9<>]+', '\\d{4,}', ']*', '_best_window', '_l1_emitter', '_ngram_sim', '_ngrams', '_normalise', '_stealth', '_tokens', 'attrs', 'close', 'embed_marker', 'embed_markers', 'embedded_span', 'event', 'extract_all_spans', 'hmac_sign', 'hmac_verify_fail', 'hmac_verify_ok', 'id', 'is_stealth_char', 'jaccard', 'k', 'label_at', 'labels', 'mac', 'ngram', 'no_mac', 'open', 'parse_markers', 'parse_markers_tree', 'reason', 'register_span', 'signed', 'stealth', 'strip_markers', 'utf-8', 'v', '|', '\u200b\u200c\u200d\u2060\u2061\u2062\u206a\u206b', '\u2063', '\u2063\u2063', '\u2063\u2064']

@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/adapters/langchain.py
+# hypothesis_version: 6.148.7
+
+['<anon>', '__attrs__', '__name__', '_arun', '_call', '_run', 'ainvoke', 'args_schema', 'arun', 'callbacks', 'config', 'description', 'func', 'invoke', 'langchain', 'langchain_method', 'metadata', 'model_json_schema', 'name', 'run', 'run_id', 'run_name', 'tags', 'verbose']

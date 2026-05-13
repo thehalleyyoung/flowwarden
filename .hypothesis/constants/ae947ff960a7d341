@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/comet_sigma/l1_runtime_prometheus.py
+# hypothesis_version: 6.148.7
+
+[0.0, 1.0, '"', '+Inf', ',', '-Inf', '-inf', '1', 'DEFAULT_NAMESPACE', 'L1', 'NaN', '\\', '\\"', '\\\\', '\\n', '_FallbackGaugeChild', '_name', 'aggregate_names', 'backend', 'base_features', 'events_observed', 'exposition', 'fallback', 'gauge_name', 'id', 'inf', 'label', 'metric', 'metric_names', 'name', 'namespace', 'on', 'prometheus_client', 'run_id', 'schema_id', 'schema_sha256', 'seconds', 'true', 'utf-8', 'window', 'windows', 'yes']

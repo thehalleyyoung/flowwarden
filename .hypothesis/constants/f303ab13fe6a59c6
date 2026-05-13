@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/comet_sigma/l2_decisions.py
+# hypothesis_version: 6.148.7
+
+[0.0, 1.0, 2.0, 600, 4096, '1', 'DecisionBasisEmitter', '_', 'all_rules', 'dict[str, _RuleRing]', 'name', 'observations', 'on', 'os', 'rule', 'rule_name', 'rule_outcomes', 'true', 'unknown', 'violations', 'yes']

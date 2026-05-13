@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/replay.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.3, '#', ',', 'LLMTrace', 'approx_recovered', 'approx_recovery', 'approx_threshold', 'benchmarks', 'body', 'by_model_class', 'corpus.jsonl', 'corpus_path', 'dropped', 'expected', 'expected_labels', 'id', 'label_recall', 'labels', 'matches_expectation', 'model_class', 'n', 'observed', 'preservation', 'preserved', 'recoverable', 'recovered_labels', 'response', 'tagged_input', 'task', 'total_recovery', 'unknown', 'utf-8', 'verdicts']

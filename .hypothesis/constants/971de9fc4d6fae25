@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/pipeline.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.5, 30.0, 120, 'RagPipeline', '_neighborhood', 'bm25', 'boundary', 'boundary_quality', 'chunk_size_target', 'chunk_tokens_max', 'chunk_tokens_mean', 'chunk_tokens_min', 'custom', 'dense', 'embedding_dim', 'hybrid', 'mmr', 'n_chunks', 'n_documents', 'name', 'overlap', 'raw', 'reranked', 'strategy', 'window']

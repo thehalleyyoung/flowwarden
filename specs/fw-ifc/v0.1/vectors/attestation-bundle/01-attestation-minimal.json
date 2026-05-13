@@ -1,0 +1,32 @@
+{
+  "expected": {
+    "canonical": {
+      "label_inheritance": [],
+      "policy_decisions": [],
+      "policy_version": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "provenance_graph_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "response_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "run_id": "run-0001",
+      "schema": "cyclonedx-ai/1.0-flowwarden",
+      "sig": "",
+      "signature_chain": [],
+      "signer": "",
+      "spec_kind": "fw-ifc/attestation-bundle",
+      "spec_version": "fw-ifc-v0.1-draft"
+    },
+    "canonical_json": "{\"label_inheritance\":[],\"policy_decisions\":[],\"policy_version\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\",\"provenance_graph_hash\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"response_hash\":\"sha256:0000000000000000000000000000000000000000000000000000000000000000\",\"run_id\":\"run-0001\",\"schema\":\"cyclonedx-ai/1.0-flowwarden\",\"sig\":\"\",\"signature_chain\":[],\"signer\":\"\",\"spec_kind\":\"fw-ifc/attestation-bundle\",\"spec_version\":\"fw-ifc-v0.1-draft\"}",
+    "digest_sha256": "de2ff9ddcd38de4f8eb456abecc54752695691641fc38b888b549a802e357b7b"
+  },
+  "inputs": {
+    "policy_version": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+    "provenance_graph_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "response_hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "run_id": "run-0001"
+  },
+  "meta": {
+    "description": "A minimal ProvenanceAttestation with no policy decisions and no signature.",
+    "kind": "attestation-bundle",
+    "name": "01-attestation-minimal",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

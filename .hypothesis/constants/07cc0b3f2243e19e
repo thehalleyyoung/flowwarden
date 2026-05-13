@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/examples/01-pii-from-crm-to-email.py
+# hypothesis_version: 6.148.7
+
+['->', '__main__', 'audit@example.com', 'body', 'c-42', 'confidential', 'decisions', 'expected_sink', 'expected_violation', 'external', 'graph', 'id', 'pii', 'policy', 'raised', 'send_email', 'title', 'to', 'violation_text']

@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/comet_sigma/cli_l1_runtime_metrics.py
+# hypothesis_version: 6.148.7
+
+['--format', '--ignore-flag', '--namespace', '--persist', '--run-id', '--runlog', '--stdin', '--windows', 'artifact', 'events_observed', 'flag_enabled', 'json', 'metric_names', 'name', 'namespace', 'prometheus', 'run_id', 'runtime-metrics', 'schema', 'source', 'src_sha256', 'store_true', 'utf-8', 'windows']

@@ -1,0 +1,7 @@
+# Marker file for PEP 561.
+#
+# Its presence tells downstream type checkers (mypy, pyright, pyre,
+# pytype, ...) that the ``flowwarden`` distribution ships inline type
+# annotations and that they should be honoured rather than ignored.
+#
+# Step 14 of ``docs/100_STEPS.md``.

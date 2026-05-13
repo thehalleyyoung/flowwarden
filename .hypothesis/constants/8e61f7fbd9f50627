@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/examples/07-mcp-server-guard.py
+# hypothesis_version: 6.148.7
+
+['07-mcp-server-guard', '__main__', 'audit@example.com', 'body', 'c-42', 'confidential', 'customer_id', 'decisions', 'description', 'expected_sink', 'expected_violation', 'external', 'graph', 'id', 'inputSchema', 'lookup_customer', 'name', 'object', 'pii', 'policy', 'properties', 'raised', 'send_email', 'sent', 'string', 'title', 'to', 'type', 'violation_text']

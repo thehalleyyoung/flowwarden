@@ -1,0 +1,22 @@
+usage: flowwarden graph [-h]
+                        [--format {dot,mermaid,cytoscape,html,ascii,mermaid-html}]
+                        [--rankdir {LR,TB,RL,BT}] [--title TITLE]
+                        [--output OUTPUT] [--highlight {violations}]
+                        [--focus FOCUS] [--hops HOPS]
+                        runlog
+
+positional arguments:
+  runlog
+
+options:
+  -h, --help            show this help message and exit
+  --format {dot,mermaid,cytoscape,html,ascii,mermaid-html}
+  --rankdir {LR,TB,RL,BT}
+                        layout direction (default LR)
+  --title TITLE         optional graph title
+  --output OUTPUT       write to this path; default: stdout
+  --highlight {violations}
+                        emphasise nodes/edges on the path to a
+                        FORBID/REQUIRE_FAIL node
+  --focus FOCUS         comma-separated node ids to centre the view on
+  --hops HOPS           BFS radius around --focus nodes (default 1)

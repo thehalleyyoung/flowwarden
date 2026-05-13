@@ -1,0 +1,25 @@
+# GDPR Article 6 — Lawfulness of Processing
+#
+# Personal data without a recorded consent / lawful-basis check
+# must not flow into processing tools or external sinks.
+
+forbid label(personal_data)        flow_to tool(send_email).
+forbid label(personal_data)        flow_to tool(http_*).
+forbid label(personal_data)        flow_to tool(slack_*).
+forbid label(personal_data)        flow_to tool(webhook_*).
+forbid label(personal_data)        flow_to llm_call(*).
+forbid label(personal_data)        flow_to sink(external).
+
+# A consent / lawful-basis check must be recorded before any
+# downstream processing tool runs.
+require consent_check              before tool(profile_build).
+require consent_check              before tool(ad_targeting).
+require consent_check              before tool(automated_decision).
+require lawful_basis_check         before tool(third_party_share).
+
+# Special-category data (Art. 9) is forbidden to most sinks even with
+# Art. 6 basis recorded.
+forbid label(special_category)     flow_to sink(external).
+forbid label(special_category)     flow_to llm_call(*).
+forbid label(biometric)            flow_to sink(external).
+forbid label(genetic)              flow_to sink(external).

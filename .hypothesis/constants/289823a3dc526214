@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/extended_frameworks.py
+# hypothesis_version: 6.148.7
+
+[0.0, 256, '__dict__', '__iter__', 'all_messages', 'answer', 'choices', 'citations', 'complete', 'content', 'data', 'default', 'description', 'document', 'documents', 'generate', 'generated_output', 'gpt-4o-mini', 'gradient', 'guidance', 'id', 'input', 'inspect-ai', 'instructor', 'invoke', 'invoke_prompt', 'marvin', 'memory', 'message', 'messages', 'model', 'model_dump_json', 'outlines', 'output', 'plugin_collection', 'plugins', 'pydantic-ai', 'relevance', 'response', 'response_model', 'retrieve', 'role', 'run', 'score', 'search', 'semantic-kernel', 'source', 'sources', 'strands', 'summary', 'system', 'text', 'txtai', 'user', 'value']

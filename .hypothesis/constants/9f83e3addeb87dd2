@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/dspy.py
+# hypothesis_version: 6.148.7
+
+[0.0, 'answer', 'content', 'context', 'dspy', 'long_text', 'output', 'passage', 'passages', 'question', 'response', 'score', 'text']

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flowwarden.dev/specs/fw-ifc/v1/schemas/replay_trace.schema.json",
+  "title": "Flowwarden Replay Trace Record v1",
+  "description": "Wire format v1 for a single JSONL record in the LLM marker-preservation replay corpus (flowwarden/replay.py). The corpus file contains one JSON object per line; this schema validates a SINGLE record. Records are used to replay recorded LLM (model_class, task, prompt) traces through the sidechannel parser to measure real marker-preservation rates.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "model_class",
+    "task",
+    "labels",
+    "tagged_input",
+    "response"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Corpus-unique identifier for this record."
+    },
+    "model_class": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Model family class. E.g. 'GPT-4-class', 'Claude-3-class', 'Llama-70B-class'."
+    },
+    "task": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The operation the model was asked to perform. E.g. 'passthrough', 'paraphrase', 'summarise', 'translate', 'extract', 'format-conversion'."
+    },
+    "labels": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Union of label names attached to the input span(s)."
+    },
+    "tagged_input": {
+      "type": "string",
+      "description": "The prompt text with flowwarden <fw:span> markers in place."
+    },
+    "response": {
+      "type": "string",
+      "description": "The recorded LLM response to tagged_input."
+    },
+    "expected": {
+      "type": "string",
+      "enum": ["preserved", "recoverable", "dropped"],
+      "description": "Expected marker outcome: 'preserved' if markers survive verbatim, 'recoverable' if only the embedding fallback can recover labels, 'dropped' if no label recovery is possible. Defaults to 'preserved' when absent."
+    }
+  }
+}

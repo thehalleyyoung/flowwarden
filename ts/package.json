@@ -1,0 +1,54 @@
+{
+  "name": "flowwarden",
+  "version": "0.1.0",
+  "description": "TypeScript SDK: label model, policy parser, and attestation verifier",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./labels": {
+      "import": "./dist/labels.js",
+      "types": "./dist/labels.d.ts"
+    },
+    "./policy": {
+      "import": "./dist/policy.js",
+      "types": "./dist/policy.d.ts"
+    },
+    "./verify": {
+      "import": "./dist/verify.js",
+      "types": "./dist/verify.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "files": [
+    "dist",
+    "src/schemas"
+  ],
+  "keywords": [
+    "information-flow-control",
+    "llm-agents",
+    "security",
+    "policy",
+    "attestation"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/flowwarden/flowwarden"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^25.7.0",
+    "typescript": "^5.9.3"
+  }
+}

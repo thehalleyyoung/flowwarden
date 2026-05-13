@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/adapters/http.py
+# hypothesis_version: 6.148.7
+
+[30.0, '.', 'Accept', 'Content-Type', 'POST', 'Retry-After', '[', '[DONE]', ']', '_raw', 'answer', 'application/json', 'data:', 'http', 'k', 'query', 'replace', 'sources', 'text/event-stream', 'utf-8']

@@ -1,0 +1,14 @@
+usage: flowwarden policy lint [-h] [--strict] [--strict-imports]
+                              [--format {text,json}]
+                              policy
+
+positional arguments:
+  policy
+
+options:
+  -h, --help            show this help message and exit
+  --strict              exit 1 if any warnings are found (not just errors)
+  --strict-imports      fail if any tool() reference in the policy has no
+                        matching @tool definition in the current registry
+  --format {text,json}  output format: text (default) or json for machine-
+                        readable results

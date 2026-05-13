@@ -1,0 +1,79 @@
+{
+  "expected": {
+    "canonical": {
+      "condition_ops": [
+        "==",
+        "!=",
+        "in",
+        "not_in",
+        "matches"
+      ],
+      "config_keys": [
+        "key",
+        "value"
+      ],
+      "decision_precedence": [
+        "FORBID",
+        "REQUIRE_FAIL",
+        "REDACT",
+        "REQUIRE_OK",
+        "ALLOW"
+      ],
+      "decision_tokens": [
+        "ALLOW",
+        "FORBID",
+        "REDACT",
+        "REQUIRE_OK",
+        "REQUIRE_FAIL"
+      ],
+      "kind": "fw-ifc/policy-ir",
+      "label_expr_ops": [
+        "literal",
+        "and",
+        "or",
+        "not"
+      ],
+      "policy_dsl_version": "v1",
+      "propagate_keys": [
+        "label_name",
+        "to_output"
+      ],
+      "rule_kinds": [
+        "forbid",
+        "allow",
+        "redact",
+        "audit",
+        "require"
+      ],
+      "schema": "fw-ifc/policy-ir/fw-ifc-v0.1-draft",
+      "schema_url": "https://flowwarden.dev/specs/fw-ifc/v0.1/policy-ir.md",
+      "sink_predicate_keys": [
+        "kind",
+        "name"
+      ],
+      "spec_version": "fw-ifc-v0.1-draft",
+      "temporal_rule_keys": [
+        "required_event",
+        "sink",
+        "when_preceded"
+      ],
+      "top_level_keys": [
+        "version",
+        "rules",
+        "config",
+        "temporal_rules"
+      ]
+    },
+    "canonical_json": "{\"condition_ops\":[\"==\",\"!=\",\"in\",\"not_in\",\"matches\"],\"config_keys\":[\"key\",\"value\"],\"decision_precedence\":[\"FORBID\",\"REQUIRE_FAIL\",\"REDACT\",\"REQUIRE_OK\",\"ALLOW\"],\"decision_tokens\":[\"ALLOW\",\"FORBID\",\"REDACT\",\"REQUIRE_OK\",\"REQUIRE_FAIL\"],\"kind\":\"fw-ifc/policy-ir\",\"label_expr_ops\":[\"literal\",\"and\",\"or\",\"not\"],\"policy_dsl_version\":\"v1\",\"propagate_keys\":[\"label_name\",\"to_output\"],\"rule_kinds\":[\"forbid\",\"allow\",\"redact\",\"audit\",\"require\"],\"schema\":\"fw-ifc/policy-ir/fw-ifc-v0.1-draft\",\"schema_url\":\"https://flowwarden.dev/specs/fw-ifc/v0.1/policy-ir.md\",\"sink_predicate_keys\":[\"kind\",\"name\"],\"spec_version\":\"fw-ifc-v0.1-draft\",\"temporal_rule_keys\":[\"required_event\",\"sink\",\"when_preceded\"],\"top_level_keys\":[\"version\",\"rules\",\"config\",\"temporal_rules\"]}",
+    "digest_sha256": "619b14466d9165d6358c21cb856ad6d14f7dabc9badb27fc06808eb54995dfcc"
+  },
+  "inputs": {
+    "python_class": "PolicyIRSpec"
+  },
+  "meta": {
+    "description": "Canonical encoding of the fw-ifc/policy-ir descriptor.",
+    "kind": "spec-descriptors",
+    "name": "policy-ir",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

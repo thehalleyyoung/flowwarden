@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/chunking.py
+# hypothesis_version: 6.148.7
+
+[120, 200, 400, ' > ', '!', '! ', '.', '. ', '?', '? ', 'StrategyArg', '\\S+', '\\n[ \\t]*\\n', '\\s*', 'approx.', 'boundary', 'co.', 'doc', 'dr.', 'e.g.', 'etc.', 'fig.', 'heading', 'heading_path', 'i.e.', 'inc.', 'jr.', 'ltd.', 'markdown', 'markdown_heading', 'mr.', 'mrs.', 'ms.', 'no.', 'paragraph', 'prof.', 'raw', 'recursive', 'sentence', 'source', 'sr.', 'st.', 'strategy', 'vs.', 'window']

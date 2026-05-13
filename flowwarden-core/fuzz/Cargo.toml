@@ -1,0 +1,54 @@
+[package]
+name = "flowwarden-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+license = "Apache-2.0"
+description = "cargo-fuzz harnesses for fw_markers and fw_policy (100_STEPS.md §38)."
+
+# Intentionally NOT a member of the parent workspace: cargo-fuzz manages its
+# own `target/` and requires nightly. See ../README.md and the
+# `.github/workflows/rust-fuzz.yml` nightly job.
+[workspace]
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+fw_labels   = { path = "../crates/fw_labels" }
+fw_markers  = { path = "../crates/fw_markers" }
+fw_policy   = { path = "../crates/fw_policy" }
+
+# Each fuzz target is a small bin so cargo-fuzz can build them individually.
+[[bin]]
+name = "fw_markers_parse"
+path = "fuzz_targets/fw_markers_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fw_markers_strip"
+path = "fuzz_targets/fw_markers_strip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fw_policy_parse"
+path = "fuzz_targets/fw_policy_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fw_policy_eval"
+path = "fuzz_targets/fw_policy_eval.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1

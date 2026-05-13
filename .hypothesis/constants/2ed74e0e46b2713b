@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/_version.py
+# hypothesis_version: 6.148.7
+
+['-', '--pep440', '--semver', '--sync', '.', '0.1.0a0', 'VersionInfo', '__main__', '__version__', '__version_info__', '__version_semver__', 'a', 'alpha', 'b', 'beta', 'dev', 'major', 'micro', 'minor', 'parse_pep440', 'pep440_to_semver', 'post', 'pre_kind', 'pre_n', 'rc']

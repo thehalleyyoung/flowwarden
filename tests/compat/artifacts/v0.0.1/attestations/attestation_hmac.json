@@ -1,0 +1,40 @@
+{
+  "label_inheritance":[
+    {
+      "from":[
+        "lookup_customer"
+      ],
+      "labels":[
+        "pii"
+      ],
+      "node":"n1"
+    },
+    {
+      "from":[
+        "n1"
+      ],
+      "labels":[
+        "pii"
+      ],
+      "node":"n2"
+    }
+  ],
+  "policy_decisions":[
+    {
+      "decision":"forbid",
+      "labels":[
+        "pii"
+      ],
+      "rule":"forbid label(pii) flow_to tool(send_email)",
+      "sink":"send_email",
+      "source":"lookup_customer"
+    }
+  ],
+  "policy_version":"policy.fw@sha256:fbdd58a9f3a5",
+  "provenance_graph_hash":"sha256:29f8c80b3c9aa0b943c1b6e6380a6fd3b7b5185da91d91d089ca3910253b3b0f",
+  "response_hash":"sha256:f3d24a2eea96e40114bd1aab790295f41c62856c1f04b2d28fd4b293f8af6161",
+  "run_id":"compat-v0.0.1-run-0001",
+  "schema":"cyclonedx-ai/1.0-flowwarden",
+  "sig":"hmac-sha256:10df204728434562e14f74ac7635723aaf01a0dfa1a313d2abae337ffdcd1a2b",
+  "signer":"did:key:flowwarden-compat"
+}

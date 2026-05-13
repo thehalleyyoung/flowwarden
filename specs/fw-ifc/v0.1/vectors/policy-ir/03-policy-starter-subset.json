@@ -1,0 +1,118 @@
+{
+  "expected": {
+    "canonical": {
+      "config": [
+        {
+          "key": "propagation_mode",
+          "task": null,
+          "value": "marker_then_embedding"
+        }
+      ],
+      "rules": [
+        {
+          "kind": "forbid",
+          "label": {
+            "attrs": {},
+            "name": "pii",
+            "op": "atom"
+          },
+          "line": 2,
+          "raw": "forbid label(pii) flow_to tool(send_email).",
+          "sink": {
+            "kind": "tool",
+            "pattern": "send_email"
+          }
+        },
+        {
+          "kind": "forbid",
+          "label": {
+            "attrs": {},
+            "name": "phi",
+            "op": "atom"
+          },
+          "line": 3,
+          "raw": "forbid label(phi) flow_to tool(send_email).",
+          "sink": {
+            "kind": "tool",
+            "pattern": "send_email"
+          }
+        },
+        {
+          "kind": "forbid",
+          "label": {
+            "attrs": {},
+            "name": "secret",
+            "op": "atom"
+          },
+          "line": 4,
+          "raw": "forbid label(secret) flow_to tool(send_*).",
+          "sink": {
+            "kind": "tool",
+            "pattern": "send_*"
+          }
+        },
+        {
+          "condition": {
+            "field": "tool.tenant",
+            "op": "!=",
+            "value": "acme"
+          },
+          "kind": "forbid",
+          "label": {
+            "attrs": {
+              "tenant": "acme"
+            },
+            "name": "tenant",
+            "op": "atom"
+          },
+          "line": 5,
+          "raw": "forbid label(tenant=acme) flow_to tool(*) where tool.tenant != \"acme\".",
+          "sink": {
+            "kind": "tool",
+            "pattern": "*"
+          }
+        },
+        {
+          "kind": "forbid",
+          "label": {
+            "attrs": {},
+            "name": "untrusted",
+            "op": "atom"
+          },
+          "line": 6,
+          "raw": "forbid label(untrusted) flow_to tool(shell_exec).",
+          "sink": {
+            "kind": "tool",
+            "pattern": "shell_exec"
+          }
+        },
+        {
+          "kind": "require",
+          "line": 7,
+          "raw": "require attestation(signed=true) at sink(audit_export).",
+          "requirement": "attestation_signed",
+          "requirement_arg": true,
+          "sink": {
+            "kind": "sink",
+            "pattern": "audit_export"
+          }
+        }
+      ],
+      "spec_kind": "fw-ifc/policy-ir",
+      "spec_version": "fw-ifc-v0.1-draft",
+      "temporal_rules": [],
+      "version": "v1"
+    },
+    "canonical_json": "{\"config\":[{\"key\":\"propagation_mode\",\"task\":null,\"value\":\"marker_then_embedding\"}],\"rules\":[{\"kind\":\"forbid\",\"label\":{\"attrs\":{},\"name\":\"pii\",\"op\":\"atom\"},\"line\":2,\"raw\":\"forbid label(pii) flow_to tool(send_email).\",\"sink\":{\"kind\":\"tool\",\"pattern\":\"send_email\"}},{\"kind\":\"forbid\",\"label\":{\"attrs\":{},\"name\":\"phi\",\"op\":\"atom\"},\"line\":3,\"raw\":\"forbid label(phi) flow_to tool(send_email).\",\"sink\":{\"kind\":\"tool\",\"pattern\":\"send_email\"}},{\"kind\":\"forbid\",\"label\":{\"attrs\":{},\"name\":\"secret\",\"op\":\"atom\"},\"line\":4,\"raw\":\"forbid label(secret) flow_to tool(send_*).\",\"sink\":{\"kind\":\"tool\",\"pattern\":\"send_*\"}},{\"condition\":{\"field\":\"tool.tenant\",\"op\":\"!=\",\"value\":\"acme\"},\"kind\":\"forbid\",\"label\":{\"attrs\":{\"tenant\":\"acme\"},\"name\":\"tenant\",\"op\":\"atom\"},\"line\":5,\"raw\":\"forbid label(tenant=acme) flow_to tool(*) where tool.tenant != \\\"acme\\\".\",\"sink\":{\"kind\":\"tool\",\"pattern\":\"*\"}},{\"kind\":\"forbid\",\"label\":{\"attrs\":{},\"name\":\"untrusted\",\"op\":\"atom\"},\"line\":6,\"raw\":\"forbid label(untrusted) flow_to tool(shell_exec).\",\"sink\":{\"kind\":\"tool\",\"pattern\":\"shell_exec\"}},{\"kind\":\"require\",\"line\":7,\"raw\":\"require attestation(signed=true) at sink(audit_export).\",\"requirement\":\"attestation_signed\",\"requirement_arg\":true,\"sink\":{\"kind\":\"sink\",\"pattern\":\"audit_export\"}}],\"spec_kind\":\"fw-ifc/policy-ir\",\"spec_version\":\"fw-ifc-v0.1-draft\",\"temporal_rules\":[],\"version\":\"v1\"}",
+    "digest_sha256": "7c4640d388bfa3412540568290caf70b171f1425ae7f2c7ad27889df580b5c6e"
+  },
+  "inputs": {
+    "fw_source": "# Cross-tenant + PII baseline (starter.fw idioms, no floats)\nforbid label(pii) flow_to tool(send_email).\nforbid label(phi) flow_to tool(send_email).\nforbid label(secret) flow_to tool(send_*).\nforbid label(tenant=acme) flow_to tool(*) where tool.tenant != \"acme\".\nforbid label(untrusted) flow_to tool(shell_exec).\nrequire attestation(signed=true) at sink(audit_export).\nconfig propagation_mode = \"marker_then_embedding\".\n"
+  },
+  "meta": {
+    "description": "A representative subset of starter.fw covering data-class forbids, cross-tenant isolation, prompt-injection containment, an audit attestation requirement, and a string config. Floats are excluded because the FW-IFC canonical encoder rejects them.",
+    "kind": "policy-ir",
+    "name": "03-policy-starter-subset",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

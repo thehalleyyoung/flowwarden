@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/regulatory_report.py
+# hypothesis_version: 6.148.7
+
+[1.0, '1. POLICY SUMMARY', '5. COST COMPLIANCE', '=', 'CostSection', 'LatencySection', 'N/A', 'QualitySection', 'RegulatoryReport', 'RemediationRecord', 'RemediationSection', 'SafetySection', 'axis_summaries', 'cost', 'deductible_breaches', 'generated_at', 'latency', 'max_payout_usd', 'mean_measured_uplift', 'n_applied', 'n_breach_windows', 'n_windows', 'not evaluated', 'p50_latency_ms', 'p95_latency_ms', 'p99_latency_ms', 'period_end', 'period_start', 'policy_summary', 'premium_usd', 'quality', 'records', 'remediation', 'report_id', 'safety', 'safety_loading', 'tenant_id', 'term_days', 'total_cost_usd', 'utf-8', '≤', '≥']

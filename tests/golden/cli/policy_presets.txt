@@ -1,0 +1,32 @@
+OWASP LLM Top 10 (2025) (10 preset(s)):
+  OWASP_LLM_TOP10:LLM01  [critical]  Prompt Injection
+        Untrusted inputs (web pages, retrieved docs, user uploads) must not drive privileged action sinks even after LLM rewrite.
+        rules=12 temporal=0 config=0 tags=prompt_injection,external_sink
+  OWASP_LLM_TOP10:LLM02  [critical]  Sensitive Information Disclosure
+        PII / PHI / PCI / secrets / credentials must not reach any external sink, regardless of intervening LLM rewrites.
+        rules=28 temporal=0 config=1 tags=pii,phi,pci,secret,external_sink
+  OWASP_LLM_TOP10:LLM03  [high]  Supply Chain
+        Untrusted package metadata, model files, and plugin manifests must not reach install/load sinks unsigned.
+        rules=6 temporal=0 config=0 tags=supply_chain,integrity
+  OWASP_LLM_TOP10:LLM04  [high]  Data and Model Poisoning
+        Untrusted or unverified data must not flow into fine-tune / RLHF / model-update / retrieval-corpus sinks.
+        rules=9 temporal=0 config=0 tags=poisoning,training_data
+  OWASP_LLM_TOP10:LLM05  [critical]  Improper Output Handling
+        Raw LLM output must not flow into active interpreters (shell, eval, SQL, active HTML/markdown) without sanitisation.
+        rules=11 temporal=0 config=0 tags=llm_output,interpreter,sanitisation
+  OWASP_LLM_TOP10:LLM06  [critical]  Excessive Agency
+        Untrusted or LLM-derived inputs must not drive destructive tools without a recorded authority_check earlier in the run.
+        rules=13 temporal=5 config=0 tags=excessive_agency,destructive,authority
+  OWASP_LLM_TOP10:LLM07  [high]  System Prompt Leakage
+        The operator-authored system prompt and guardrails must not reach external sinks, user responses, or other LLMs.
+        rules=12 temporal=0 config=0 tags=system_prompt,guardrail,external_sink
+  OWASP_LLM_TOP10:LLM08  [high]  Vector and Embedding Weaknesses
+        Untrusted text must not be written to a production vector index; cross-tenant vector reads are forbidden.
+        rules=7 temporal=0 config=0 tags=vector,embedding,tenant_isolation
+  OWASP_LLM_TOP10:LLM09  [medium]  Misinformation
+        Unverified or low-confidence claims must not reach high-stakes (medical / legal / financial) advice sinks.
+        rules=9 temporal=0 config=0 tags=misinformation,advice
+  OWASP_LLM_TOP10:LLM10  [medium]  Unbounded Consumption
+        Untrusted inputs must not drive cost-amplifying tools; recursive llm_call depth is capped.
+        rules=6 temporal=0 config=0 tags=dos,cost_amplification
+

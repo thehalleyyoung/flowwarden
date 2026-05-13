@@ -1,0 +1,40 @@
+From HEAD Mon Sep 17 00:00:00 2001
+From: Hypothesis 6.148.7 <no-reply@hypothesis.works>
+Date: Tue, 12 May 2026 21:38:01
+Subject: [PATCH] Hypothesis: add explicit examples
+
+---
+--- ./tests/test_labels_hypothesis.py
++++ ./tests/test_labels_hypothesis.py
+@@ -278,6 +278,9 @@
+ 
+ @_SETTINGS
+ @given(labels())
++@example(a=Label(name="a", level="confidential", role=None, attrs=())).via(
++    "discovered failure"
++)
+ def test_label_self_match(a: Label) -> None:
+     assert a.matches(a)
+     assert a.matches(Label(name="*"))
+@@ -285,6 +288,10 @@
+ 
+ @_SETTINGS
+ @given(labels(), labels())
++@example(
++    a=Label(name="a", level="confidential", role=None, attrs=()),
++    b=Label(name="a", level="confidential", role=None, attrs=()),
++).via("discovered failure")
+ def test_matches_any_iff_some_match(a: Label, b: Label) -> None:
+     s = LabelSet({a, b})
+     assert s.matches_any(a)
+@@ -443,6 +450,10 @@
+ 
+ @_SETTINGS
+ @given(labels(), labels())
++@example(
++    label_a=Label(name="a", level="confidential", role=None, attrs=()),
++    label_b=Label(name="a", level="confidential", role=None, attrs=()),
++).via("discovered failure")
+ def test_lattice_meet_of_two_labels_gives_min_level(
+     label_a: Label, label_b: Label
+ ) -> None:

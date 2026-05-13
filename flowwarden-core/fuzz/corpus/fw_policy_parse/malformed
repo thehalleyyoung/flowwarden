@@ -1,0 +1,4 @@
+rule
+rule x if y effect bogus
+rule  if  effect deny
+rule audit-many if pii effect audit

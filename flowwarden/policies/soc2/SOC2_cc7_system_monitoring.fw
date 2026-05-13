@@ -1,0 +1,26 @@
+# SOC 2 Trust Services Criteria — CC7: System Operations and Monitoring
+#
+# Evidence mappings for SOC2 CC7: system-operations and monitoring
+# controls that flowwarden can observe and attest in an AI agent run.
+#
+# CC7.2  Monitor for security events.
+# CC7.3  Evaluate and communicate security events.
+# CC7.4  Respond to identified security incidents.
+
+# Anomaly-labelled outputs must not reach external sinks without a
+# recorded security_review (evidence of CC7.3 / CC7.4 evaluation).
+forbid label(anomaly_detected)     flow_to sink(external).
+forbid label(security_event)       flow_to sink(external).
+
+# If an incident has been declared for a run, no output may reach
+# external sinks until an incident_response_ready check is recorded.
+require incident_response_ready    before sink(external).
+
+# Monitoring outputs (telemetry, logs) must not carry secrets or PII
+# to non-internal sinks.
+forbid label(secret)               flow_to tool(telemetry_emit).
+forbid label(pii)                  flow_to tool(external_log_sink).
+
+# CC7.5: ensure system-recovery procedures are documented.
+# Production sinks require a provenance attestation.
+require signed_attestation         before tool(production_action).

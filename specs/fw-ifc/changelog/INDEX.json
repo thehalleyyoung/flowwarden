@@ -1,0 +1,70 @@
+{
+  "$comment": "Machine-readable index of FW-IFC wire-format changelog entries. Regenerate with `python -m scripts.regen_fw_ifc_changelog_index` (or by editing this file by hand and re-running tests). Bindings should fingerprint the suite from this file rather than parsing markdown.",
+  "schema": "fw-ifc/changelog-index/v1",
+  "objects": [
+    {
+      "kind": "fw-ifc/label-lattice",
+      "changelog": "specs/fw-ifc/changelog/label-lattice.md",
+      "python_class": "flowwarden.spec.LabelLatticeSpec",
+      "versions": [
+        {
+          "spec_version": "fw-ifc-v0.1-draft",
+          "released": "2025-01-15",
+          "status": "draft",
+          "digest_sha256": "f31df52f390fefc1d9aed47c56dc388a62fb5ea427494e5ec2ba75f1d17da83d",
+          "vectors_path": "specs/fw-ifc/v0.1/vectors/label-lattice/",
+          "descriptor_vector": "specs/fw-ifc/v0.1/vectors/spec-descriptors/label-lattice.json",
+          "breaking": false
+        }
+      ]
+    },
+    {
+      "kind": "fw-ifc/marker-codec",
+      "changelog": "specs/fw-ifc/changelog/marker-codec.md",
+      "python_class": "flowwarden.spec.MarkerCodecSpec",
+      "versions": [
+        {
+          "spec_version": "fw-ifc-v0.1-draft",
+          "released": "2025-01-15",
+          "status": "draft",
+          "digest_sha256": "8b7618f595c46d8aeaf9635b20fbea1c223be8e18d0edc8497f34061f4b1962c",
+          "vectors_path": "specs/fw-ifc/v0.1/vectors/marker-codec/",
+          "descriptor_vector": "specs/fw-ifc/v0.1/vectors/spec-descriptors/marker-codec.json",
+          "breaking": false
+        }
+      ]
+    },
+    {
+      "kind": "fw-ifc/policy-ir",
+      "changelog": "specs/fw-ifc/changelog/policy-ir.md",
+      "python_class": "flowwarden.spec.PolicyIRSpec",
+      "versions": [
+        {
+          "spec_version": "fw-ifc-v0.1-draft",
+          "released": "2025-01-15",
+          "status": "draft",
+          "digest_sha256": "619b14466d9165d6358c21cb856ad6d14f7dabc9badb27fc06808eb54995dfcc",
+          "vectors_path": "specs/fw-ifc/v0.1/vectors/policy-ir/",
+          "descriptor_vector": "specs/fw-ifc/v0.1/vectors/spec-descriptors/policy-ir.json",
+          "breaking": false
+        }
+      ]
+    },
+    {
+      "kind": "fw-ifc/attestation-bundle",
+      "changelog": "specs/fw-ifc/changelog/attestation-bundle.md",
+      "python_class": "flowwarden.spec.AttestationBundleSpec",
+      "versions": [
+        {
+          "spec_version": "fw-ifc-v0.1-draft",
+          "released": "2025-01-15",
+          "status": "draft",
+          "digest_sha256": "b9d2342a5e844add9159c477ede19131ace1d08268855dc171f3a571c86a82a2",
+          "vectors_path": "specs/fw-ifc/v0.1/vectors/attestation-bundle/",
+          "descriptor_vector": "specs/fw-ifc/v0.1/vectors/spec-descriptors/attestation-bundle.json",
+          "breaking": false
+        }
+      ]
+    }
+  ]
+}

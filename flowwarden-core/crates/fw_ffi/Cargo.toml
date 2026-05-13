@@ -1,0 +1,16 @@
+[package]
+name        = "fw_ffi"
+version     = "0.0.1"
+edition     = "2021"
+license     = "Apache-2.0"
+description = "C FFI facade over the flowwarden Rust core."
+
+[lib]
+name      = "fw_ffi"
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+fw_attest  = { workspace = true }
+fw_labels  = { workspace = true }
+fw_markers = { workspace = true }
+fw_policy  = { workspace = true }

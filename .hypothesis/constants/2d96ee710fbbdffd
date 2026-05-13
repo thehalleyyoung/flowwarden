@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/integrations/vscode.py
+# hypothesis_version: 6.148.7
+
+['${file}', '${workspaceFolder}', '**/*.policy', '--merge', '--policy-glob', '--python', '-m', '2.0.0', '?', 'PATH', '__main__', 'always', 'args', 'build', 'clear', 'column', 'command', 'dedicated', 'file', 'fileLocation', 'flowwarden', 'generate_settings', 'group', 'isDefault', 'kind', 'label', 'line', 'lint', 'merge_settings', 'message', 'owner', 'panel', 'pattern', 'policy', 'presentation', 'problemMatcher', 'python', 'python_path', 'regexp', 'relative', 'reveal', 'severity', 'shell', 'static', 'tasks', 'type', 'utf-8', 'version']

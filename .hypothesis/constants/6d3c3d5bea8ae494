@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/provenance/signing.py
+# hypothesis_version: 6.148.7
+
+[b'\x00', b'\xed\x01', ',', '1', ':', 'MlDsaKey', 'SignerKey', 'SignerKey | MlDsaKey', 'alg', 'big', 'body', 'chain', 'did', 'did:key:z', 'did_key_from_pubkey', 'ed25519', 'ed25519:', 'ml-dsa-44', 'ml-dsa-44:', 'prev', 'pub_hex', 'pubkey_from_did_key', 'r', 'seed_hex', 'sig', 'sign_chain_entry', 'signer', 'signers_of', 'utf-8', 'verify_chain', 'w']

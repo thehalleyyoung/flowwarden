@@ -1,0 +1,5 @@
+usage: flowwarden log root [-h] --log LOG
+
+options:
+  -h, --help  show this help message and exit
+  --log LOG

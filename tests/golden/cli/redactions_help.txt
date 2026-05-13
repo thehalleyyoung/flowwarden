@@ -1,0 +1,9 @@
+usage: flowwarden redactions [-h] [--json] [--fail-if-any] runlog
+
+positional arguments:
+  runlog
+
+options:
+  -h, --help     show this help message and exit
+  --json         emit machine-readable JSON
+  --fail-if-any  exit 1 if any redactions are present

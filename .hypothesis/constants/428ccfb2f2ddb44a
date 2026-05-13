@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/tenant_isolation.py
+# hypothesis_version: 6.148.7
+
+[b'\x01', b'tenant-key', 86400.0, '.', 'ExportPolicy', 'RedactionRule', 'RedactionRuleSet', 'RetentionPolicy', '[REDACTED]', 'allowed_axes', 'apply_export_policy', 'apply_redaction', 'apply_retention', 'axis', 'breaches', 'cost', 'latency_ms', 'measurement', 'payout_usd', 'quality', 'rules', 'timestamp', 'utf-8']

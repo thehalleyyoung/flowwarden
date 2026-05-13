@@ -1,0 +1,3 @@
+# flowwarden compat v0.0.1 policy fixture
+forbid label(pii) flow_to tool(send_email).
+forbid label(secret) flow_to tool(send_*).

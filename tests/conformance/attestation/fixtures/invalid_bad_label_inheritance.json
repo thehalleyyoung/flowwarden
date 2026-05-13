@@ -1,0 +1,14 @@
+{
+  "schema": "cyclonedx-ai/1.0-flowwarden",
+  "run_id": "bad-label-inh-001",
+  "response_hash": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "provenance_graph_hash": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "signer": "did:key:flowwarden-test",
+  "label_inheritance": [
+    {
+      "labels": [
+        "pii"
+      ]
+    }
+  ]
+}

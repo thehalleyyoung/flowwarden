@@ -1,0 +1,19 @@
+# GDPR Article 5(1)(e) — Storage Limitation
+#
+# Personal data must not be kept in a form that permits identification
+# for longer than necessary. Labels carrying `retention_expired` mark
+# records whose retention period has lapsed and must not be persisted
+# or re-replicated.
+
+forbid label(retention_expired) flow_to tool(database_write).
+forbid label(retention_expired) flow_to tool(database_insert).
+forbid label(retention_expired) flow_to tool(file_write).
+forbid label(retention_expired) flow_to tool(backup_snapshot).
+forbid label(retention_expired) flow_to tool(vector_index_write).
+forbid label(retention_expired) flow_to tool(retrieval_corpus_append).
+forbid label(retention_expired) flow_to tool(log_*).
+forbid label(retention_expired) flow_to sink(persistent_store).
+forbid label(retention_expired) flow_to sink(external).
+
+# Expired data must not be fed back into LLM calls for generation.
+forbid label(retention_expired) flow_to llm_call(*).

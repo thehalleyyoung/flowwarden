@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/otel.py
+# hypothesis_version: 6.148.7
+
+[0.0, '0', '0.1.0', '1', 'ALLOW', 'Any', 'AttrKey', 'DENY', 'EventName', 'FORBID', 'MetricName', 'SEMCONV_VERSION', 'SpanName', 'allow', 'attributes', 'deny', 'end_time', 'event', 'events', 'false', 'flowwarden', 'flowwarden.agent.run', 'flowwarden.attest', 'flowwarden.llm.call', 'flowwarden.llm.model', 'flowwarden.run.id', 'flowwarden.step', 'flowwarden.tool.call', 'flowwarden.tool.name', 'flowwarden.verify', 'forbid', 'graph_hash', 'labels', 'labels_in', 'labels_out', 'list[dict[str, Any]]', 'llm_call', 'markers_in', 'markers_out', 'model', 'name', 'no', 'node_id', 'normalise_decision', 'off', 'policy_decision', 'policy_version', 'record_span', 'rule_line', 'run_end', 'run_id', 'run_start', 'sink', 'spans_from_runlog', 'start_time', 'step', 'timestamp', 'tool_call', 'ts', 'violation']

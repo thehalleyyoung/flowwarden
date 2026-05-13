@@ -1,0 +1,36 @@
+{
+  "schema": "cyclonedx-ai/1.0-flowwarden",
+  "run_id": "conformance-run-001",
+  "response_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "provenance_graph_hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "label_inheritance": [
+    {
+      "output_bytes": [
+        0,
+        80
+      ],
+      "labels": [
+        "pii"
+      ],
+      "node_id": "n2"
+    }
+  ],
+  "policy_version": "starter.fw@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "policy_decisions": [
+    {
+      "rule": "forbid label(pii) flow_to sink(send_email)",
+      "fired": false,
+      "decision": "ALLOW"
+    }
+  ],
+  "signer": "did:key:z6MksCbRwWddAy8kNh4pP1Hhypuv7N6PbtzBVMXs22QN35bh",
+  "sig": "",
+  "signature_chain": [
+    {
+      "alg": "ed25519",
+      "signer": "did:key:z6MksCbRwWddAy8kNh4pP1Hhypuv7N6PbtzBVMXs22QN35bh",
+      "sig": "ed25519:83a13ad83f764844c68fd77bb67baec70908433a93af5204436d0e1636779559d56e0fe1942ff08e1a19be13ff351995ee291393d684fa45d3f6fa0b4be9350f",
+      "prev": null
+    }
+  ]
+}

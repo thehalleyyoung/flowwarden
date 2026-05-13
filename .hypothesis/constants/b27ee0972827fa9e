@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/comet_sigma/l1_runtime_backfill.py
+# hypothesis_version: 6.148.5
+
+[0.0, '*.jsonl', '1', '<events>', 'BACKFILL_NOTE_PREFIX', 'BackfillReport', 'L1_BACKFILL_FLAG', 'backfill:', 'backfill_directory', 'backfill_events', 'backfill_runlog', 'events_replayed', 'first_event_ts', 'iter_runlog_events', 'last_event_ts', 'on', 'persist_path', 'r', 'run_id', 'schema', 'snapshot_every', 'snapshots_recorded', 'source_path', 'true', 'ts', 'utf-8', 'yes']

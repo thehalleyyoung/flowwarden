@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flowwarden.dev/specs/fw-ifc/v1/schemas/attestation.schema.json",
+  "title": "Flowwarden Provenance Attestation v1",
+  "description": "Wire format v1 for a signed provenance attestation emitted by flowwarden.provenance.attestation.ProvenanceAttestation.to_json(). Compatible with CycloneDX-AI 1.0 attestation structure. schema_version tracks the flowwarden attestation wire format independently of the CycloneDX-AI spec revision.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema",
+    "run_id",
+    "response_hash",
+    "provenance_graph_hash",
+    "signer"
+  ],
+  "properties": {
+    "schema": {
+      "type": "string",
+      "description": "Schema discriminator identifying format and producer. E.g. 'cyclonedx-ai/1.0-flowwarden'.",
+      "minLength": 1
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable per-run identifier, matching the run_id in the associated provenance graph."
+    },
+    "response_hash": {
+      "type": "string",
+      "description": "Content hash of the agent's final response text. Format: 'sha256:<64 hex chars>'.",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "provenance_graph_hash": {
+      "type": "string",
+      "description": "Content hash of the associated provenance graph bundle. Format: 'sha256:<64 hex chars>'.",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "label_inheritance": {
+      "type": "array",
+      "description": "Per-byte-range label inheritance entries from the provenance graph.",
+      "items": { "$ref": "#/$defs/label_inheritance_entry" }
+    },
+    "policy_version": {
+      "type": "string",
+      "description": "Policy file version or content hash. Empty string when no policy was applied."
+    },
+    "policy_decisions": {
+      "type": "array",
+      "description": "Policy rule decisions fired during the run.",
+      "items": { "$ref": "#/$defs/policy_decision" }
+    },
+    "signer": {
+      "type": "string",
+      "description": "DID or identifier of the primary signer. E.g. 'did:key:z6Mk…'."
+    },
+    "sig": {
+      "type": "string",
+      "description": "Legacy HMAC-SHA256 signature. Empty string when Ed25519 chain is used instead."
+    },
+    "signature_chain": {
+      "type": "array",
+      "description": "Ordered list of Ed25519 chain entries. Each entry signs the attestation body plus the preceding chain prefix so the chain is tamper-evident.",
+      "items": { "$ref": "#/$defs/chain_entry" }
+    },
+    "label_coverage": {
+      "type": "object",
+      "description": "Optional label coverage metrics for this run. Present only when populated.",
+      "additionalProperties": true,
+      "properties": {
+        "bytes_via_marker":   { "type": "integer", "minimum": 0 },
+        "bytes_via_fallback": { "type": "integer", "minimum": 0 },
+        "bytes_unknown":      { "type": "integer", "minimum": 0 },
+        "confidence_lower_bound": {
+          "type": "string",
+          "description": "Estimated lower-bound label coverage confidence as a ratio string (e.g. '0.92')."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "label_inheritance_entry": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["output_bytes", "labels"],
+      "properties": {
+        "output_bytes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "integer", "minimum": 0 }
+        },
+        "labels": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "policy_decision": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "rule":     { "type": "string" },
+        "fired":    { "type": "boolean" },
+        "decision": { "type": "string", "enum": ["ALLOW", "FORBID", "WARN"] }
+      }
+    },
+    "chain_entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alg", "signer", "sig"],
+      "description": "One Ed25519 signature chain link. See flowwarden/provenance/signing.py for the signed payload construction.",
+      "properties": {
+        "alg": {
+          "type": "string",
+          "const": "ed25519"
+        },
+        "signer": {
+          "type": "string",
+          "description": "Public key as a 'did:key:z…' string (W3C DID-key, Ed25519 multicodec)."
+        },
+        "sig": {
+          "type": "string",
+          "description": "64-byte Ed25519 signature hex-encoded with 'ed25519:' prefix.",
+          "pattern": "^ed25519:[0-9a-f]{128}$"
+        },
+        "prev": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "string",
+              "description": "Signature from the previous chain link, or null for the first entry.",
+              "pattern": "^ed25519:[0-9a-f]{128}$"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+[package]
+name        = "fw_pyo3"
+version     = "0.0.1"
+edition     = "2021"
+license     = "Apache-2.0"
+description = "Python bindings (pyo3) for the flowwarden Rust core."
+
+[lib]
+name       = "fw_pyo3"
+crate-type = ["cdylib"]
+
+[dependencies]
+fw_labels  = { workspace = true }
+fw_markers = { workspace = true }
+fw_policy  = { workspace = true }
+pyo3       = { workspace = true }

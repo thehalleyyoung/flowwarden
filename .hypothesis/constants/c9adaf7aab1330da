@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/ledger_pq.py
+# hypothesis_version: 6.148.7
+
+[b'pq_not_available', '1', 'Dilithium3', 'HybridEnvelope', 'HybridSigner', 'OQSDilithiumSigner', 'PQ_ALGORITHM', 'PQ_ENV_VAR', 'PostQuantumSigner', 'RAGDOCTOR_PQ_SIGNING', 'StubPQSigner', 'is_pq_enabled', 'pq_algorithm', 'pq_enabled', 'pq_public_key_b64', 'pq_signature_b64', 'sign_ledger_hybrid', 'true', 'yes']

@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/experimental/souffle_backend.py
+# hypothesis_version: 6.148.7
+
+[30.0, '\x00', '-D', '-F', 'SouffleDecision', 'TMPDIR', 'decision.csv', 'fw-souffle-', 'in_label.facts', 'input label', 'policy.dl', 'r', 'rule label', 'rule name', 'rule_d.facts', 'souffle', 'souffle_available', 'utf-8', 'w']

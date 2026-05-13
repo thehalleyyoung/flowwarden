@@ -1,0 +1,195 @@
+{
+  "version": "0.0.1",
+  "tools": [
+    {
+      "name": "lookup_customer",
+      "file": "tests/fixtures/agent_app.py",
+      "line": 10,
+      "returns": "PII",
+      "accepts": {}
+    },
+    {
+      "name": "read_api_key",
+      "file": "tests/fixtures/agent_app.py",
+      "line": 15,
+      "returns": "SECRET",
+      "accepts": {}
+    },
+    {
+      "name": "summariser",
+      "file": "tests/fixtures/agent_app.py",
+      "line": 20,
+      "returns": null,
+      "accepts": {}
+    },
+    {
+      "name": "send_email",
+      "file": "tests/fixtures/agent_app.py",
+      "line": 25,
+      "returns": null,
+      "accepts": {
+        "to": "'external'",
+        "body": "'external'"
+      }
+    },
+    {
+      "name": "write_log",
+      "file": "tests/fixtures/agent_app.py",
+      "line": 30,
+      "returns": null,
+      "accepts": {}
+    }
+  ],
+  "flows": [
+    {
+      "source_tool": "lookup_customer",
+      "sink_tool": "send_email",
+      "sink_arg": "body",
+      "labels": [
+        "pii"
+      ],
+      "via": [
+        "record"
+      ],
+      "file": "tests/fixtures/agent_app.py",
+      "line": 36
+    },
+    {
+      "source_tool": "lookup_customer",
+      "sink_tool": "send_email",
+      "sink_arg": "body",
+      "labels": [
+        "pii"
+      ],
+      "via": [
+        "body"
+      ],
+      "file": "tests/fixtures/agent_app.py",
+      "line": 42
+    },
+    {
+      "source_tool": "lookup_customer",
+      "sink_tool": "send_email",
+      "sink_arg": "body",
+      "labels": [
+        "pii"
+      ],
+      "via": [
+        "body"
+      ],
+      "file": "tests/fixtures/agent_app.py",
+      "line": 48
+    },
+    {
+      "source_tool": "lookup_customer",
+      "sink_tool": "send_email",
+      "sink_arg": "body",
+      "labels": [
+        "pii"
+      ],
+      "via": [
+        "body"
+      ],
+      "file": "tests/fixtures/agent_app.py",
+      "line": 54
+    },
+    {
+      "source_tool": "read_api_key",
+      "sink_tool": "send_email",
+      "sink_arg": "body",
+      "labels": [
+        "secret"
+      ],
+      "via": [
+        "key"
+      ],
+      "file": "tests/fixtures/agent_app.py",
+      "line": 59
+    },
+    {
+      "source_tool": "lookup_customer",
+      "sink_tool": "summariser",
+      "sink_arg": "arg0",
+      "labels": [
+        "pii"
+      ],
+      "via": [
+        "record"
+      ],
+      "file": "tests/fixtures/agent_app.py",
+      "line": 65
+    }
+  ],
+  "violations": [
+    {
+      "rule_id": "FW0010",
+      "level": "error",
+      "rule": "forbid label(pii) flow_to tool(send_email).",
+      "policy_line": 6,
+      "message": "Forbidden flow: lookup_customer -> send_email (arg=body, labels=[pii])  blocked by `forbid label(pii) flow_to tool(send_email).` (policy.fw:6)",
+      "file": "tests/fixtures/agent_app.py",
+      "line": 36,
+      "source_tool": "lookup_customer",
+      "sink_tool": "send_email",
+      "labels": [
+        "pii"
+      ]
+    },
+    {
+      "rule_id": "FW0010",
+      "level": "error",
+      "rule": "forbid label(pii) flow_to tool(send_email).",
+      "policy_line": 6,
+      "message": "Forbidden flow: lookup_customer -> send_email (arg=body, labels=[pii])  blocked by `forbid label(pii) flow_to tool(send_email).` (policy.fw:6)",
+      "file": "tests/fixtures/agent_app.py",
+      "line": 42,
+      "source_tool": "lookup_customer",
+      "sink_tool": "send_email",
+      "labels": [
+        "pii"
+      ]
+    },
+    {
+      "rule_id": "FW0010",
+      "level": "error",
+      "rule": "forbid label(pii) flow_to tool(send_email).",
+      "policy_line": 6,
+      "message": "Forbidden flow: lookup_customer -> send_email (arg=body, labels=[pii])  blocked by `forbid label(pii) flow_to tool(send_email).` (policy.fw:6)",
+      "file": "tests/fixtures/agent_app.py",
+      "line": 48,
+      "source_tool": "lookup_customer",
+      "sink_tool": "send_email",
+      "labels": [
+        "pii"
+      ]
+    },
+    {
+      "rule_id": "FW0010",
+      "level": "error",
+      "rule": "forbid label(pii) flow_to tool(send_email).",
+      "policy_line": 6,
+      "message": "Forbidden flow: lookup_customer -> send_email (arg=body, labels=[pii])  blocked by `forbid label(pii) flow_to tool(send_email).` (policy.fw:6)",
+      "file": "tests/fixtures/agent_app.py",
+      "line": 54,
+      "source_tool": "lookup_customer",
+      "sink_tool": "send_email",
+      "labels": [
+        "pii"
+      ]
+    },
+    {
+      "rule_id": "FW0011",
+      "level": "error",
+      "rule": "@tool(send_email) accepts=['external']",
+      "policy_line": 0,
+      "message": "Label(s) [secret] flow into send_email(body=...) which only accepts [external]",
+      "file": "tests/fixtures/agent_app.py",
+      "line": 59,
+      "source_tool": "read_api_key",
+      "sink_tool": "send_email",
+      "labels": [
+        "secret"
+      ]
+    }
+  ]
+}

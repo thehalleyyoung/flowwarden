@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/transparency_log.py
+# hypothesis_version: 6.148.7
+
+[b'\x00', b'\x01', 'InclusionProofRecord', 'SignedTreeHead', 'TransparencyLog', 'build_merkle_root', 'get_inclusion_proof', 'key_id', 'leaf_hash', 'leaf_index', 'log_id', 'proof_path', 'root_hash', 'signature_b64', 'sth', 'timestamp', 'tree_size', 'verify_sth_signature']

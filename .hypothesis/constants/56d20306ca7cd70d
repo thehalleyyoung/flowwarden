@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/audit_sinks.py
+# hypothesis_version: 6.148.7
+
+[9000, 'AuditSink', 'AuditSinkError', 'CLICKHOUSE_DDL', 'ClickHouseAuditSink', 'POSTGRES_DDL', 'PostgresAuditSink', 'axis', 'breach_count', 'compensating_for', 'compensating_for_id', 'default', 'entry_to_row', 'extra_json', 'ledger_events', 'localhost', 'metric_name', 'metric_value', 'payout_usd', 'record_id', 'schema_version', 'tenant_id', 'threshold_value', 'window_end', 'window_start']

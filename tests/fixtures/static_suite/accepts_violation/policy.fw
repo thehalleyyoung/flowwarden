@@ -1,0 +1,2 @@
+# No policy rules — FW0011 must still fire from the @tool annotation.
+allow label(internal) flow_to tool(internal_metric).

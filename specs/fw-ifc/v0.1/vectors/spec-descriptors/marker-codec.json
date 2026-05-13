@@ -1,0 +1,37 @@
+{
+  "expected": {
+    "canonical": {
+      "approximate_recovery": true,
+      "hmac_algorithm": "HMAC-SHA-256",
+      "hmac_compare": "constant-time",
+      "hmac_message_template": "{id}|{sorted_label_names}|{body}",
+      "hmac_truncation_bytes": 8,
+      "kind": "fw-ifc/marker-codec",
+      "nesting": "balanced",
+      "schema": "fw-ifc/marker-codec/fw-ifc-v0.1-draft",
+      "schema_url": "https://flowwarden.dev/specs/fw-ifc/v0.1/marker-codecs.md",
+      "spec_version": "fw-ifc-v0.1-draft",
+      "stealth_close": "⁣⁤",
+      "stealth_digit_alphabet": "​‌‍⁠⁡⁢⁪⁫",
+      "stealth_open": "⁣⁣",
+      "stealth_radix": 8,
+      "stealth_terminator": "⁣",
+      "unicode_normalization": "NFC",
+      "visible_close": "</fw:span>",
+      "visible_label_separator": ",",
+      "visible_mac_attribute": "mac=\"{mac}\"",
+      "visible_open_template": "<fw:span id=\"{id}\" labels=\"{labels}\">"
+    },
+    "canonical_json": "{\"approximate_recovery\":true,\"hmac_algorithm\":\"HMAC-SHA-256\",\"hmac_compare\":\"constant-time\",\"hmac_message_template\":\"{id}|{sorted_label_names}|{body}\",\"hmac_truncation_bytes\":8,\"kind\":\"fw-ifc/marker-codec\",\"nesting\":\"balanced\",\"schema\":\"fw-ifc/marker-codec/fw-ifc-v0.1-draft\",\"schema_url\":\"https://flowwarden.dev/specs/fw-ifc/v0.1/marker-codecs.md\",\"spec_version\":\"fw-ifc-v0.1-draft\",\"stealth_close\":\"⁣⁤\",\"stealth_digit_alphabet\":\"​‌‍⁠⁡⁢⁪⁫\",\"stealth_open\":\"⁣⁣\",\"stealth_radix\":8,\"stealth_terminator\":\"⁣\",\"unicode_normalization\":\"NFC\",\"visible_close\":\"</fw:span>\",\"visible_label_separator\":\",\",\"visible_mac_attribute\":\"mac=\\\"{mac}\\\"\",\"visible_open_template\":\"<fw:span id=\\\"{id}\\\" labels=\\\"{labels}\\\">\"}",
+    "digest_sha256": "8b7618f595c46d8aeaf9635b20fbea1c223be8e18d0edc8497f34061f4b1962c"
+  },
+  "inputs": {
+    "python_class": "MarkerCodecSpec"
+  },
+  "meta": {
+    "description": "Canonical encoding of the fw-ifc/marker-codec descriptor.",
+    "kind": "spec-descriptors",
+    "name": "marker-codec",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

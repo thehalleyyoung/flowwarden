@@ -1,0 +1,55 @@
+usage: flowwarden [-h]
+                  {static,policy,trace,graph,redactions,attest,verify,keygen,countersign,bench,bench-semantic,calibrate-semantic,bench-overhead,bench-attestation,bench-comet-sigma-l1,audit-pack,audit-pack-verify,audit-pack-open,audit-pack-diff,bench-llm-replay,regression,regression-diff,ci,log,regulator,team,conformance,doctor,init} ...
+
+positional arguments:
+  {static,policy,trace,graph,redactions,attest,verify,keygen,countersign,bench,bench-semantic,calibrate-semantic,bench-overhead,bench-attestation,bench-comet-sigma-l1,audit-pack,audit-pack-verify,audit-pack-open,audit-pack-diff,bench-llm-replay,regression,regression-diff,ci,log,regulator,team,conformance,doctor,init}
+    static              discover @tool definitions in a tree
+    policy              policy operations
+    trace               render a saved run-log JSONL
+    trace-merge         merge two or more run logs into one JSONL, sorted by
+                        timestamp
+    trace-annotate      append a user label to a trace node in a run-log
+    trace-filter        filter a run-log JSONL to a subset of events
+    graph               render run-log provenance DAG as DOT or Mermaid
+    redactions          list redactions applied during a run
+    attest              produce a signed CycloneDX-AI attestation
+    verify              verify an attestation signature
+    keygen              generate an Ed25519 or ML-DSA-44 signer keyfile (m6)
+    countersign         append an Ed25519 signature to an existing attestation
+    bench               sidechannel preservation benchmark
+    bench-semantic      embedding-fallback recall/precision against a JSONL
+                        corpus
+    calibrate-semantic  sweep cosine threshold over a JSONL corpus and
+                        recommend an operating point
+    bench-overhead      runtime middleware per-call overhead microbenchmark
+    bench-attestation   attestation-bytes / response-bytes ratio across
+                        payload sizes
+    bench-comet-sigma-l1
+                        L1 temporal-basis emitter throughput benchmark (target
+                        ≥ 100k events/s)
+    audit-pack          ==SUPPRESS==
+    audit-pack-verify   ==SUPPRESS==
+    audit-pack-open     ==SUPPRESS==
+    audit-pack-diff     ==SUPPRESS==
+    regulator           regulator-tier evidence operations
+    team                team-level SLA, dashboard, and registry commands
+    conformance         spec negotiation and vector compatibility helpers
+    bench-llm-replay    grade marker preservation against a recorded LLM-trace
+                        corpus
+    regression          cross-run regression dashboard (compare baseline run-
+                        logs to current run-logs)
+    ci                  CI integration (SARIF baseline/diff, PR comment,
+                        workflow templates)
+    log                 transparency-log anchoring for attestations
+    regression-diff     decision-level diff between two run-log files
+    report              render a run log as an HTML or JSON summary report
+    bench-compare       ==SUPPRESS==
+    doctor              ==SUPPRESS==
+    init                ==SUPPRESS==
+    upgrade             ==SUPPRESS==
+    completions         ==SUPPRESS==
+    spec                ==SUPPRESS==
+    comet-sigma         Comet-Σ L1..L6 introspection / inspection commands
+
+options:
+  -h, --help            show this help message and exit

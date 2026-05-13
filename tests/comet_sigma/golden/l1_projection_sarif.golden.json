@@ -1,0 +1,111 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/sarif-2.1/schema/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "flowwarden-comet-sigma",
+          "informationUri": "https://github.com/halleyyoung/flowwarden",
+          "version": "0.0.1",
+          "rules": [
+            {
+              "id": "CS-L1-001",
+              "name": "TemporalAnomalyThreshold",
+              "shortDescription": {
+                "text": "L1 runtime temporal-basis value exceeded an anomaly threshold."
+              },
+              "fullDescription": {
+                "text": "A sliding-window aggregate of flowwarden runtime events exceeded a configured anomaly threshold. Severity reflects how far above the threshold the observed value lies."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CS-L1-001",
+          "level": "error",
+          "message": {
+            "text": "feat_tool_calls_ewma_w1s = 12 (observed 12 in window '1s', run_id='golden-run-001', events_observed=12)"
+          },
+          "properties": {
+            "base_feature": "tool_calls",
+            "aggregate": "ewma",
+            "window": "1s",
+            "observed_value": 12.0,
+            "note_above": -1.0,
+            "warn_above": 0.4,
+            "error_above": 0.8,
+            "run_id": "golden-run-001",
+            "events_observed": 12,
+            "projection_now": 10000.0
+          }
+        },
+        {
+          "ruleId": "CS-L1-001",
+          "level": "note",
+          "message": {
+            "text": "feat_violations_ewma_w10s = 0 (observed 0 in window '10s', run_id='golden-run-001', events_observed=12)"
+          },
+          "properties": {
+            "base_feature": "violations",
+            "aggregate": "ewma",
+            "window": "10s",
+            "observed_value": 0.0,
+            "note_above": -1.0,
+            "warn_above": 0.4,
+            "error_above": 0.8,
+            "run_id": "golden-run-001",
+            "events_observed": 12,
+            "projection_now": 10000.0
+          }
+        },
+        {
+          "ruleId": "CS-L1-001",
+          "level": "note",
+          "message": {
+            "text": "High tool call rate over 10m (observed 6.5 in window '10m', run_id='golden-run-001', events_observed=12)"
+          },
+          "properties": {
+            "base_feature": "tool_calls",
+            "aggregate": "mean",
+            "window": "10m",
+            "observed_value": 6.5,
+            "note_above": 0.05,
+            "warn_above": null,
+            "error_above": null,
+            "run_id": "golden-run-001",
+            "events_observed": 12,
+            "projection_now": 10000.0
+          }
+        },
+        {
+          "ruleId": "CS-L1-001",
+          "level": "warning",
+          "message": {
+            "text": "feat_tool_calls_mean_w1s = 12 (observed 12 in window '1s', run_id='golden-run-001', events_observed=12)"
+          },
+          "properties": {
+            "base_feature": "tool_calls",
+            "aggregate": "mean",
+            "window": "1s",
+            "observed_value": 12.0,
+            "note_above": 0.999,
+            "warn_above": 1.999,
+            "error_above": null,
+            "run_id": "golden-run-001",
+            "events_observed": 12,
+            "projection_now": 10000.0
+          }
+        }
+      ],
+      "properties": {
+        "run_uri": "file:///tmp/golden.runlog"
+      }
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+usage: flowwarden completions [-h] {bash,zsh,fish}
+
+print shell completion script
+
+positional arguments:
+  {bash,zsh,fish}  target shell
+
+options:
+  -h, --help       show this help message and exit

@@ -1,0 +1,11 @@
+metric,value_ms
+hmac_p50_ms,0.010375
+hmac_p95_ms,0.014583
+hmac_p99_ms,0.01875
+hmac_max_ms,0.033708
+ed25519_p50_ms,4.5035
+ed25519_p95_ms,4.751042
+ed25519_p99_ms,4.819
+ed25519_max_ms,4.882042
+iters,500
+corpus_size,20

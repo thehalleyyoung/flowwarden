@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/policy_lint.py
+# hypothesis_version: 6.148.7
+
+['*', '?', 'KNOWN_CONFIG_KEYS', 'LintFinding', 'W001', 'W002', 'W003', 'W004', 'W005', '[', 'allow', 'embedding_theta', 'forbid', 'format_findings', 'line', 'lint', 'policy', 'redact', 'warning']

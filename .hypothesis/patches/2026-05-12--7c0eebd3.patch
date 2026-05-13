@@ -1,0 +1,44 @@
+From HEAD Mon Sep 17 00:00:00 2001
+From: Hypothesis 6.148.7 <no-reply@hypothesis.works>
+Date: Tue, 12 May 2026 18:05:56
+Subject: [PATCH] Hypothesis: add explicit examples
+
+---
+--- ./tests/comet_sigma/test_l1_runtime_fuzz.py
++++ ./tests/comet_sigma/test_l1_runtime_fuzz.py
+@@ -184,6 +184,8 @@
+           suppress_health_check=[HealthCheck.too_slow,
+                                  HealthCheck.filter_too_much])
+ @given(events=_malformed_event_list(max_size=40))
++@example(events=[{"ts": []}]).via("discovered failure")
++@example(events=[{"ts": ""}]).via("discovered failure")
+ def test_observe_event_never_raises_on_malformed_dicts(events):
+     em = _fresh_emitter()
+     for ev in events:
+@@ -200,6 +202,8 @@
+           suppress_health_check=[HealthCheck.too_slow,
+                                  HealthCheck.filter_too_much])
+ @given(events=_malformed_event_list(max_size=30))
++@example(events=[{"ts": []}]).via("discovered failure")
++@example(events=[{"ts": ""}]).via("discovered failure")
+ def test_feature_vector_finite_after_malformed_batch(events):
+     em = _fresh_emitter()
+     for ev in events:
+@@ -217,6 +221,8 @@
+           suppress_health_check=[HealthCheck.too_slow,
+                                  HealthCheck.filter_too_much])
+ @given(events=_malformed_event_list(max_size=40))
++@example(events=[{"ts": []}]).via("discovered failure")
++@example(events=[{"ts": ""}]).via("discovered failure")
+ def test_last_value_monotone_under_fuzz(events):
+     em = _fresh_emitter()
+     prev = dict(em._last_value)
+@@ -238,6 +244,8 @@
+           suppress_health_check=[HealthCheck.too_slow,
+                                  HealthCheck.filter_too_much])
+ @given(events=_malformed_event_list(max_size=20))
++@example(events=[{"ts": []}]).via("discovered failure")
++@example(events=[{"ts": ""}]).via("discovered failure")
+ def test_auditable_artifact_schema_stable_under_fuzz(events):
+     """The emitter's src_sha256 must be a function of (base_features,
+     windows_seconds) only — *not* of the event payloads. So a fuzzed

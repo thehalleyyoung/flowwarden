@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/halleyyoung/flowwarden/schemas/static-report-v1.json",
+  "title": "Flowwarden Static Analysis Report v1",
+  "description": "Machine-readable output of `flowwarden static`. Stable across the v1 series; additive changes only. The schema is content-addressed by its `$id` and pinned via `schema_version`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "flowwarden_version",
+    "root",
+    "tools",
+    "flows",
+    "violations",
+    "summary"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0",
+      "description": "Schema major.minor. Incremented additively; breaking changes bump the major to 2.0 and create a new schema file."
+    },
+    "flowwarden_version": {
+      "type": "string",
+      "description": "The flowwarden package version that produced this report.",
+      "minLength": 1
+    },
+    "version": {
+      "type": "string",
+      "description": "Alias for flowwarden_version; included for backwards compatibility.",
+      "minLength": 1
+    },
+    "root": {
+      "type": "string",
+      "description": "Filesystem root that was analysed. May be relative to the invocation cwd."
+    },
+    "policy": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "path": {"type": "string"},
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$",
+              "description": "Hex SHA-256 of the policy source bytes; suitable for attestation pinning."
+            }
+          }
+        }
+      ],
+      "description": "Policy file metadata. Null when static analysis ran without a policy."
+    },
+    "tools": {
+      "type": "array",
+      "description": "@tool callables discovered under `root`. Sorted by (file, line, name) for byte-stable output.",
+      "items": {"$ref": "#/$defs/tool"}
+    },
+    "flows": {
+      "type": "array",
+      "description": "Discovered intra-procedural label flows source_tool -> sink_tool.",
+      "items": {"$ref": "#/$defs/flow"}
+    },
+    "violations": {
+      "type": "array",
+      "description": "Flows that fire a policy `forbid` rule or violate a tool `accepts=` annotation.",
+      "items": {"$ref": "#/$defs/violation"}
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool_count", "flow_count", "violation_count", "error_count", "warning_count"],
+      "properties": {
+        "tool_count": {"type": "integer", "minimum": 0},
+        "flow_count": {"type": "integer", "minimum": 0},
+        "violation_count": {"type": "integer", "minimum": 0},
+        "error_count": {"type": "integer", "minimum": 0},
+        "warning_count": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "file", "line", "returns", "accepts", "return_labels", "accept_labels"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "file": {"type": "string", "minLength": 1},
+        "line": {"type": "integer", "minimum": 1},
+        "returns": {
+          "oneOf": [{"type": "null"}, {"type": "string"}],
+          "description": "The source-text expression of the `returns=` argument, or null if absent."
+        },
+        "accepts": {
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "description": "Map from parameter name to source-text expression of its `accepts=` value."
+        },
+        "return_labels": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/labelHint"}
+        },
+        "accept_labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {"$ref": "#/$defs/labelHint"}
+          }
+        }
+      }
+    },
+    "flow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_tool", "sink_tool", "sink_arg", "labels", "via", "file", "line"],
+      "properties": {
+        "source_tool": {"type": "string"},
+        "sink_tool": {"type": "string"},
+        "sink_arg": {
+          "oneOf": [{"type": "null"}, {"type": "string"}],
+          "description": "Sink keyword name, or `argN` for an Nth positional argument, or null if not resolved."
+        },
+        "labels": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Names of labels carried by the source. Order preserves the source declaration."
+        },
+        "via": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Audit trail of intermediate locals."
+        },
+        "file": {"type": "string"},
+        "line": {"type": "integer", "minimum": 1}
+      }
+    },
+    "violation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule_id",
+        "level",
+        "message",
+        "rule",
+        "policy_line",
+        "file",
+        "line",
+        "source_tool",
+        "sink_tool",
+        "sink_arg",
+        "labels"
+      ],
+      "properties": {
+        "rule_id": {
+          "type": "string",
+          "pattern": "^FW[0-9]{4}$",
+          "description": "Stable rule identifier (e.g. FW0010 for ForbiddenFlow)."
+        },
+        "level": {"type": "string", "enum": ["error", "warning", "note"]},
+        "message": {"type": "string"},
+        "rule": {
+          "type": "string",
+          "description": "Human-readable rendering of the source rule (policy text or accepts= annotation)."
+        },
+        "policy_line": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "1-based line number in the policy file; 0 when the violation does not originate from a policy rule."
+        },
+        "file": {"type": "string"},
+        "line": {"type": "integer", "minimum": 1},
+        "source_tool": {"type": "string"},
+        "sink_tool": {"type": "string"},
+        "sink_arg": {
+          "oneOf": [{"type": "null"}, {"type": "string"}]
+        },
+        "labels": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "labelHint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "raw", "attrs"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "raw": {"type": "string"},
+        "attrs": {
+          "type": "object",
+          "additionalProperties": {"type": "string"}
+        }
+      }
+    }
+  }
+}

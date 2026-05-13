@@ -1,0 +1,25 @@
+# HIPAA Security Rule §164.312(b) — Audit Controls
+#
+# Covered entities must implement hardware, software, and procedural
+# mechanisms that record and examine activity in information systems
+# that contain or use ePHI.  From a dataflow perspective this means:
+#   (a) raw ePHI must not bypass the audit log sink, and
+#   (b) audit log data (label `audit_log`) must not be altered or
+#       deleted by downstream tools.
+#
+# Reference: 45 CFR §164.312(b).
+
+# ePHI that bypasses the required audit-logging sink is forbidden.
+forbid label(phi_unaudited)   flow_to tool(database_write).
+forbid label(phi_unaudited)   flow_to tool(file_write).
+forbid label(phi_unaudited)   flow_to tool(vector_index_write).
+forbid label(phi_unaudited)   flow_to sink(external).
+
+# Audit-log records must not be mutated or purged by agent tools.
+forbid label(audit_log)       flow_to tool(log_delete).
+forbid label(audit_log)       flow_to tool(log_truncate).
+forbid label(audit_log)       flow_to tool(file_delete).
+forbid label(audit_log)       flow_to tool(database_delete).
+
+# Audit metadata must not be sent to an LLM where it could be altered.
+forbid label(audit_log)       flow_to llm_call(*).

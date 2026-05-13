@@ -1,0 +1,9 @@
+usage: flowwarden audit-pack-verify [-h] pack
+
+verify an audit pack signature chain
+
+positional arguments:
+  pack
+
+options:
+  -h, --help  show this help message and exit

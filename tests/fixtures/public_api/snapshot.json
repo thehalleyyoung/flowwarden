@@ -1,0 +1,959 @@
+{
+  "experimental": [],
+  "spec": [
+    "Decision",
+    "EventPredicate",
+    "Label",
+    "LabelSet",
+    "Lattice",
+    "MarkerSpan",
+    "Policy",
+    "ProvenanceAttestation",
+    "ProvenanceEdge",
+    "ProvenanceGraph",
+    "ProvenanceNode",
+    "Rule",
+    "Sidechannel",
+    "TemporalRule",
+    "attestation_digest",
+    "canonical_attestation",
+    "canonical_epoch_seconds",
+    "canonical_json_dumps",
+    "canonical_json_loads",
+    "canonical_label",
+    "canonical_label_set",
+    "canonical_marker_span",
+    "canonical_policy",
+    "canonical_rfc3339",
+    "embed_markers",
+    "float_to_ppm",
+    "parse_markers",
+    "parse_policy",
+    "ppm_to_float",
+    "sign_attestation",
+    "verify_attestation"
+  ],
+  "spec_version": "0.1",
+  "stable": {
+    "AgentRun": {
+      "kind": "class",
+      "signature": "(policy: 'Policy', run_id: 'str' = <factory>, task: 'str | None' = None, policy_source_id: 'str' = '<inline>', sidechannel: 'Sidechannel' = <factory>, runlog: 'RunLog' = <factory>, policy_version: 'str' = 'policy.fw@v0', decisions: 'list[dict[str, Any]]' = <factory>, last_tool_labels: 'dict[str, LabelSet]' = <factory>, redactions: 'list[dict[str, Any]]' = <factory>, event_log: 'list[dict[str, Any]]' = <factory>, _last_tool_node_id: 'str | None' = None, _node_counter: 'int' = 0, _step_counter: 'int' = 0) -> None"
+    },
+    "AttestationReceipt": {
+      "kind": "class",
+      "signature": "(log_id: 'str', leaf_index: 'int', leaf_hash_hex: 'str', tree_size: 'int', inclusion_proof_hex: 'list[str]', sth: 'SignedTreeHead', attestation_digest_hex: 'str') -> None"
+    },
+    "AttestationVerificationError": {
+      "kind": "class",
+      "signature": "(message: 'str', *, reason: 'str | None' = None) -> 'None'"
+    },
+    "AuditPackResult": {
+      "kind": "class",
+      "signature": "(pack_path: 'Path', pack_id: 'str', run_count: 'int', orphan_attestation_count: 'int', policy_count: 'int', calibration_count: 'int', signed: 'bool') -> None"
+    },
+    "AutoGenToolBinding": {
+      "kind": "class",
+      "signature": "(spec: 'ToolSpec', invoke: 'Callable[..., Any]', source: 'str' = 'external', schema: 'Mapping[str, Any]' = <factory>, description: 'str' = '', parameters: 'Mapping[str, Any] | None' = None) -> None"
+    },
+    "BASE_FEATURE_NAMES": {
+      "kind": "tuple",
+      "signature": null
+    },
+    "BundleValidationError": {
+      "kind": "class",
+      "signature": "(bundle_type: 'str', errors: 'list[str]') -> 'None'"
+    },
+    "ByteRangeIndex": {
+      "kind": "class",
+      "signature": "(items: 'Iterable[tuple[tuple[int, int], Any]]') -> 'None'"
+    },
+    "CALIBRATION_SCHEMA_VERSION": {
+      "kind": "str",
+      "signature": null
+    },
+    "CalibrationFile": {
+      "kind": "class",
+      "signature": "(schema_version: 'str' = '1.0', thresholds: 'TaskThresholdMap' = TaskThresholdMap(per_task={}, fallback=0.0), backend: 'str | None' = None, target_recall: 'float | None' = None, cost_model: 'dict[str, float] | None' = None, notes: 'str | None' = None, corpus_sha256: 'str | None' = None, corpus_n_rows: 'int | None' = None, created_at: 'str | None' = None, theta_ci_payload: 'dict[str, object] | None' = None) -> None"
+    },
+    "CalibrationFileVersionError": {
+      "kind": "class",
+      "signature": null
+    },
+    "CalibrationPoint": {
+      "kind": "class",
+      "signature": "(threshold: 'float', tp: 'int', fp: 'int', fn: 'int', tn: 'int') -> None"
+    },
+    "CalibrationReport": {
+      "kind": "class",
+      "signature": "(backend_name: 'str', points: 'tuple[CalibrationPoint, ...]', n_rows: 'int') -> None"
+    },
+    "ConfidenceInterval": {
+      "kind": "class",
+      "signature": "(lower: 'float', point: 'float', upper: 'float', level: 'float') -> None"
+    },
+    "ConformanceMismatchError": {
+      "kind": "class",
+      "signature": "(message: 'str', *, vector_id: 'str | None' = None, expected: 'Any | None' = None, actual: 'Any | None' = None) -> 'None'"
+    },
+    "ContentMismatchError": {
+      "kind": "class",
+      "signature": null
+    },
+    "CostModel": {
+      "kind": "class",
+      "signature": "(fp_cost: 'float' = 1.0, fn_cost: 'float' = 1.0) -> None"
+    },
+    "CrewAIToolBinding": {
+      "kind": "class",
+      "signature": "(spec: 'ToolSpec', invoke: 'Callable[..., Any]', source: 'str' = 'external', schema: 'Mapping[str, Any]' = <factory>, description: 'str' = '', args_schema: 'Any | None' = None) -> None"
+    },
+    "CrossValFold": {
+      "kind": "class",
+      "signature": "(fold_index: 'int', n_train: 'int', n_test: 'int', threshold: 'float', recall: 'float', precision: 'float', f1: 'float', train_ids: 'tuple[str, ...]' = (), test_ids: 'tuple[str, ...]' = ()) -> None"
+    },
+    "DAGInvariantError": {
+      "kind": "class",
+      "signature": null
+    },
+    "DEFAULT_REPLAY_CORPUS": {
+      "kind": "PosixPath",
+      "signature": null
+    },
+    "Decision": {
+      "kind": "class",
+      "signature": "(*values)"
+    },
+    "DeclaredLabels": {
+      "kind": "class",
+      "signature": "(returns: 'LabelSet' = <factory>, accepts: 'Mapping[str, LabelSet]' = <factory>, returns_is_dynamic: 'bool' = False) -> None"
+    },
+    "EMBEDDING_DEFAULT_THRESHOLD": {
+      "kind": "float",
+      "signature": null
+    },
+    "EMBED_DIM": {
+      "kind": "int",
+      "signature": null
+    },
+    "EmbeddingBackend": {
+      "kind": "class",
+      "signature": "(*args, **kwargs)"
+    },
+    "EventPredicate": {
+      "kind": "class",
+      "signature": "(kind: 'str', pattern: 'str') -> None"
+    },
+    "ExplainSelector": {
+      "kind": "class",
+      "signature": "(step: 'int', bytes_lo: 'int | None' = None, bytes_hi: 'int | None' = None, field: 'str | None' = None) -> None"
+    },
+    "FRAMEWORKS": {
+      "kind": "dict",
+      "signature": null
+    },
+    "FlowViolation": {
+      "kind": "class",
+      "signature": "(rule: 'Rule', *, source: 'str', sink: 'str', labels: 'LabelSet', via: 'list[str]') -> 'None'"
+    },
+    "FlowwardenError": {
+      "kind": "class",
+      "signature": null
+    },
+    "HashedNGramBackend": {
+      "kind": "class",
+      "signature": "(idf: 'Mapping[int, float] | None' = None, name: 'str' = 'hashed-ngram', dim: 'int' = 256, default_threshold: 'float' = 0.4) -> None"
+    },
+    "HybridSignatureBundle": {
+      "kind": "class",
+      "signature": "(alg: 'str', backend: 'str', ed25519_sig: 'str', mldsa_sig: 'str', mldsa_pub: 'str', payload_hash: 'str') -> None"
+    },
+    "IDF_DEFAULT_THRESHOLD": {
+      "kind": "float",
+      "signature": null
+    },
+    "IncompatibleSpecVersionError": {
+      "kind": "class",
+      "signature": "(message: 'str | None' = None, *, bundle: 'str', found: 'str', supported: 'str', rule: 'str') -> 'None'"
+    },
+    "InvalidLabelName": {
+      "kind": "class",
+      "signature": "(name: 'str', message: 'str | None' = None) -> 'None'"
+    },
+    "KindThresholdMap": {
+      "kind": "class",
+      "signature": "(per_kind: 'Mapping[str, float]', fallback: 'float') -> None"
+    },
+    "L1EmissionStore": {
+      "kind": "class",
+      "signature": "(run_id: 'str', snapshots: 'List[Any]' = <factory>, _last_chain: 'Any' = None) -> None"
+    },
+    "LLMShim": {
+      "kind": "class",
+      "signature": "(client: 'Any', ecosystem: 'str', model: 'str | None', invoke: 'Callable[..., str]', extra: 'Mapping[str, Any]' = <factory>) -> None"
+    },
+    "LLMTrace": {
+      "kind": "class",
+      "signature": "(id: 'str', model_class: 'str', task: 'str', labels: 'tuple[str, ...]', tagged_input: 'str', response: 'str', expected: 'str' = 'preserved') -> None"
+    },
+    "Label": {
+      "kind": "class",
+      "signature": "(name: 'str', level: 'str' = 'internal', role: 'str | None' = None, attrs: 'tuple[tuple[str, str], ...]' = ()) -> None"
+    },
+    "LabelCoverage": {
+      "kind": "class",
+      "signature": "(total_bytes: 'int', marker_bytes: 'int', fallback_bytes: 'int', unknown_bytes: 'int', marker_fraction: 'float', fallback_fraction: 'float', unknown_fraction: 'float', marker_span_count: 'int', fallback_span_count: 'int') -> None"
+    },
+    "LabelError": {
+      "kind": "class",
+      "signature": null
+    },
+    "LabelSet": {
+      "kind": "class",
+      "signature": "(items: 'Iterable[Label]' = ()) -> \"'LabelSet'\""
+    },
+    "LangChainToolBinding": {
+      "kind": "class",
+      "signature": "(spec: 'ToolSpec', invoke: 'Callable[..., Any]', source: 'str' = 'external', schema: 'Mapping[str, Any]' = <factory>, description: 'str' = '') -> None"
+    },
+    "Lattice": {
+      "kind": "class",
+      "signature": "(labels: 'dict[str, Label]' = <factory>) -> None"
+    },
+    "LogEntry": {
+      "kind": "class",
+      "signature": "(index: 'int', data: 'bytes', timestamp_ms: 'int' = 0, metadata: 'dict[str, Any]' = <factory>) -> None"
+    },
+    "MCPServerShim": {
+      "kind": "class",
+      "signature": "(policy: 'Any' = '') -> 'None'"
+    },
+    "MCPToolBinding": {
+      "kind": "class",
+      "signature": "(spec: 'ToolSpec', invoke: 'Callable[..., Any]', source: 'str' = 'external', schema: 'Mapping[str, Any]' = <factory>, description: 'str' = '', input_schema: 'Mapping[str, Any] | None' = None) -> None"
+    },
+    "MarkerSpan": {
+      "kind": "class",
+      "signature": "(id: 'str', labels: 'LabelSet', body: 'str', start: 'int' = -1, end: 'int' = -1, mac: 'str | None' = None, inner: \"list['MarkerSpan']\" = <factory>, confidence: 'float' = 1.0) -> None"
+    },
+    "MarkerVerificationError": {
+      "kind": "class",
+      "signature": "(message: 'str', *, reason: 'str' = 'bad_mac') -> 'None'"
+    },
+    "MerkleTree": {
+      "kind": "class",
+      "signature": "()"
+    },
+    "MissingAttestationError": {
+      "kind": "class",
+      "signature": null
+    },
+    "MlDsaKeyPair": {
+      "kind": "class",
+      "signature": "(public_bytes: 'bytes', private_bytes: 'bytes', backend: 'str') -> None"
+    },
+    "MultiTenantTransparencyRegistry": {
+      "kind": "class",
+      "signature": "(root: 'str | os.PathLike | None' = None) -> 'None'"
+    },
+    "OWASP_LLM_TOP10": {
+      "kind": "dict",
+      "signature": null
+    },
+    "OpenAIEmbeddingBackend": {
+      "kind": "class",
+      "signature": "(client: 'Any | None' = None, model: 'str' = 'text-embedding-3-small', dim: 'int | None' = None, default_threshold: 'float' = 0.78, name: 'str' = 'openai') -> None"
+    },
+    "OpenAIToolBinding": {
+      "kind": "class",
+      "signature": "(spec: 'ToolSpec', invoke: 'Callable[..., Any]', source: 'str' = 'external', schema: 'Mapping[str, Any]' = <factory>) -> None"
+    },
+    "POLICY_URI_RE": {
+      "kind": "Pattern",
+      "signature": null
+    },
+    "POLICY_URI_SHORT_LEN": {
+      "kind": "int",
+      "signature": null
+    },
+    "PQBackendUnavailable": {
+      "kind": "class",
+      "signature": null
+    },
+    "PQSigningNotEnabled": {
+      "kind": "class",
+      "signature": null
+    },
+    "PRESETS": {
+      "kind": "dict",
+      "signature": null
+    },
+    "Policy": {
+      "kind": "class",
+      "signature": "(rules: 'list[Rule]' = <factory>, config: 'list[ConfigEntry]' = <factory>, temporal_rules: 'list[TemporalRule]' = <factory>, source: 'str' = '', version: 'str' = 'v1') -> None"
+    },
+    "PolicyDeniedError": {
+      "kind": "class",
+      "signature": "(message: 'str', *, rule: 'Any | None' = None, labels: 'Any | None' = None, sink_kind: 'str | None' = None, sink_name: 'str | None' = None) -> 'None'"
+    },
+    "PolicyError": {
+      "kind": "class",
+      "signature": null
+    },
+    "PolicyParseError": {
+      "kind": "class",
+      "signature": "(message: 'str', *, source_id: 'str | None' = None, line: 'int | None' = None, col: 'int | None' = None, source_line: 'str | None' = None) -> 'None'"
+    },
+    "PresetInfo": {
+      "kind": "class",
+      "signature": "(id: 'str', title: 'str', summary: 'str', filename: 'str', framework: 'str' = 'OWASP_LLM_TOP10', severity: 'str' = 'high', tags: 'tuple[str, ...]' = (), citation: 'str' = '') -> None"
+    },
+    "ProvenanceAttestation": {
+      "kind": "class",
+      "signature": "(run_id: 'str', response_hash: 'str', provenance_graph_hash: 'str', label_inheritance: 'list[dict[str, Any]]' = <factory>, policy_version: 'str' = '', policy_decisions: 'list[dict[str, Any]]' = <factory>, signer: 'str' = '', sig: 'str' = '', schema: 'str' = 'cyclonedx-ai/1.0-flowwarden', signature_chain: 'list[dict[str, Any]]' = <factory>, sidechannel_calibration: 'dict[str, Any]' = <factory>, label_coverage: 'dict[str, Any]' = <factory>) -> None"
+    },
+    "ProvenanceEdge": {
+      "kind": "class",
+      "signature": "(src: 'str', dst: 'str', labels: 'LabelSet' = <factory>, channel: 'str' = '') -> None"
+    },
+    "ProvenanceGraph": {
+      "kind": "class",
+      "signature": "(run_id: 'str', nodes: 'list[ProvenanceNode]' = <factory>, edges: 'list[ProvenanceEdge]' = <factory>, label_inheritance: 'list[dict[str, Any]]' = <factory>) -> None"
+    },
+    "ProvenanceNode": {
+      "kind": "class",
+      "signature": "(id: 'str', kind: 'str', name: 'str', labels_in: 'LabelSet' = <factory>, labels_out: 'LabelSet' = <factory>, markers_in: 'list[str]' = <factory>, markers_out: 'list[str]' = <factory>, byte_range: 'tuple[int, int] | None' = None, policy_decision: 'str | None' = None, metadata: 'dict[str, Any]' = <factory>) -> None"
+    },
+    "ProvenanceStore": {
+      "kind": "class",
+      "signature": "(backend: 'StoreBackend') -> 'None'"
+    },
+    "RecalibrateResult": {
+      "kind": "class",
+      "signature": "(task: 'str', theta: 'float', theta_ci: 'ThresholdCI', folds: 'int', fold_results: 'tuple[CrossValFold, ...]', calibration_file: 'CalibrationFile | None' = None) -> None"
+    },
+    "RegressionAlert": {
+      "kind": "class",
+      "signature": "(code: 'str', severity: 'str', metric: 'str', baseline: 'Any', current: 'Any', delta: 'Any', message: 'str') -> None"
+    },
+    "RegressionReport": {
+      "kind": "class",
+      "signature": "(baseline: 'RunMetrics', current: 'RunMetrics', alerts: 'list[RegressionAlert]' = <factory>, rules_newly_firing: 'list[str]' = <factory>, rules_no_longer_firing: 'list[str]' = <factory>, tools_added: 'list[str]' = <factory>, tools_removed: 'list[str]' = <factory>, labels_added: 'list[str]' = <factory>, labels_removed: 'list[str]' = <factory>) -> None"
+    },
+    "RegressionThresholds": {
+      "kind": "class",
+      "signature": "(min_marker_preservation: 'float' = 0.995, min_label_coverage: 'float' = 0.95, max_marker_preservation_drop: 'float' = 0.01, max_label_coverage_drop: 'float' = 0.02, max_violation_increase_pct: 'float' = 0.0, flag_policy_version_change: 'bool' = True) -> None"
+    },
+    "RegulatoryFramework": {
+      "kind": "class",
+      "signature": "(id: 'str', title: 'str', short: 'str', citation: 'str', presets_dir: 'str') -> None"
+    },
+    "RekorInclusionProof": {
+      "kind": "class",
+      "signature": "(checkpoint: 'str', hashes: 'list[str]', log_index: 'int', root_hash: 'str', tree_size: 'int') -> None"
+    },
+    "RekorLogEntry": {
+      "kind": "class",
+      "signature": "(uuid: 'str', body: 'str', integrated_time: 'int', log_id: 'str', log_index: 'int', inclusion_proof: 'RekorInclusionProof | None' = None) -> None"
+    },
+    "ReplayClassReport": {
+      "kind": "class",
+      "signature": "(model_class: 'str', n: 'int' = 0, preserved: 'int' = 0, approx_recovered: 'int' = 0, dropped: 'int' = 0, label_recall_hits: 'int' = 0) -> None"
+    },
+    "ReplayCorpus": {
+      "kind": "class",
+      "signature": "(_entries: 'list[LLMTrace]' = <factory>) -> None"
+    },
+    "ReplayReport": {
+      "kind": "class",
+      "signature": "(corpus_path: 'str', n: 'int', classes: 'list[ReplayClassReport]' = <factory>, verdicts: 'list[TraceVerdict]' = <factory>, expectation_agreement: 'float' = 0.0, approx_threshold: 'float' = 0.3) -> None"
+    },
+    "Rule": {
+      "kind": "class",
+      "signature": "(kind: 'str', label: 'LabelExpr | None', sink: 'SinkPredicate', condition: 'Condition | None' = None, propagate: 'PropagateExpr | None' = None, requirement: 'str | None' = None, requirement_arg: 'float | bool | None' = None, raw: 'str' = '', line: 'int' = 0) -> None"
+    },
+    "RunLog": {
+      "kind": "class",
+      "signature": "(events: 'list[dict[str, Any]]' = <factory>) -> None"
+    },
+    "RunLogReader": {
+      "kind": "class",
+      "signature": "(path: 'str | Path') -> 'None'"
+    },
+    "RunMetrics": {
+      "kind": "class",
+      "signature": "(run_id: 'str' = '', policy_version: 'str' = '', n_runs: 'int' = 1, n_tool_calls: 'int' = 0, n_llm_calls: 'int' = 0, n_decisions: 'int' = 0, n_violations: 'int' = 0, n_redactions: 'int' = 0, response_bytes: 'int' = 0, distinct_tools: 'list[str]' = <factory>, distinct_labels: 'list[str]' = <factory>, rule_fire_counts: 'dict[str, int]' = <factory>, violations_by_rule: 'dict[str, int]' = <factory>, marker_preservation_rate: 'float' = 1.0, label_coverage: 'float' = 1.0) -> None"
+    },
+    "RuntimeTemporalBasisEmitter": {
+      "kind": "class",
+      "signature": "(windows_seconds: 'tuple[float, ...]' = (1.0, 10.0, 60.0, 600.0), base_feature_names: 'tuple[str, ...]' = ('events', 'tool_calls', 'llm_calls', 'decisions', 'violations', 'redactions', 'agent_events', 'forbid_decisions', 'redact_decisions', 'allow_decisions', 'require_fail'), clock: 'Callable[[], float]' = <built-in function time>, max_samples_per_feature: 'int' = 4096) -> None"
+    },
+    "SPEC_API": {
+      "kind": "frozenset",
+      "signature": null
+    },
+    "STANDARD_WINDOWS": {
+      "kind": "tuple",
+      "signature": null
+    },
+    "STARTER_POLICIES": {
+      "kind": "dict",
+      "signature": null
+    },
+    "SentenceTransformerBackend": {
+      "kind": "class",
+      "signature": "(model: 'str' = 'sentence-transformers/all-MiniLM-L6-v2', model_obj: 'Any | None' = None, dim: 'int | None' = None, default_threshold: 'float' = 0.78, name: 'str' = 'sentence-transformers') -> None"
+    },
+    "Sidechannel": {
+      "kind": "class",
+      "signature": "(spans: 'dict[str, MarkerSpan]' = <factory>, _next_id: 'int' = 1, secret: 'bytes' = <factory>) -> None"
+    },
+    "SignedTreeHead": {
+      "kind": "class",
+      "signature": "(log_id: 'str', tree_size: 'int', root_hash_hex: 'str', timestamp_ms: 'int', signer: 'str' = '', sig: 'str' = '') -> None"
+    },
+    "StratifiedReport": {
+      "kind": "class",
+      "signature": "(overall: 'CalibrationReport', by_kind: 'Mapping[str, CalibrationReport]') -> None"
+    },
+    "TaskThresholdMap": {
+      "kind": "class",
+      "signature": "(per_task: 'Mapping[str, float]', fallback: 'float') -> None"
+    },
+    "TemporalProjection": {
+      "kind": "class",
+      "signature": "(run_id: 'str', now: 'float', windows: 'tuple[WindowSpec, ...]', base_features: 'tuple[str, ...]', aggregate_names: 'tuple[str, ...]', projections: 'tuple[WindowProjection, ...]', events_observed: 'int') -> None"
+    },
+    "TemporalRule": {
+      "kind": "class",
+      "signature": "(required_event: 'EventPredicate', sink: 'SinkPredicate', when_preceded: 'EventPredicate | None' = None, raw: 'str' = '', line: 'int' = 0) -> None"
+    },
+    "ThresholdCI": {
+      "kind": "class",
+      "signature": "(lower: 'float', point: 'float', upper: 'float', level: 'float' = 0.95, n_resamples: 'int' = 0, method: 'str' = 'percentile-bootstrap') -> None"
+    },
+    "ToolResult": {
+      "kind": "class",
+      "signature": "(args: 'tuple[Any, ...]', kwargs: 'Mapping[str, Any]', result: 'Any', bound_signature: 'inspect.BoundArguments | None' = None) -> None"
+    },
+    "ToolSpec": {
+      "kind": "class",
+      "signature": "(name: 'str', fn: 'Callable[..., Any]', returns: 'Any' = None, accepts: 'Mapping[str, Any]' = <factory>, qualname: 'str' = '') -> None"
+    },
+    "TraceVerdict": {
+      "kind": "class",
+      "signature": "(trace_id: 'str', model_class: 'str', task: 'str', expected: 'str', observed: 'str', matches_expectation: 'bool', recovered_labels: 'tuple[str, ...]', expected_labels: 'tuple[str, ...]') -> None"
+    },
+    "TransparencyLog": {
+      "kind": "class",
+      "signature": "(log_id: 'str' = 'default') -> 'None'"
+    },
+    "aggregate_run_metrics": {
+      "kind": "callable",
+      "signature": "(summaries: 'Sequence[RunMetrics]') -> 'RunMetrics'"
+    },
+    "analyze_regression": {
+      "kind": "callable",
+      "signature": "(baseline: 'RunMetrics', current: 'RunMetrics', thresholds: 'RegressionThresholds | None' = None) -> 'RegressionReport'"
+    },
+    "anchor_attestation": {
+      "kind": "callable",
+      "signature": "(att: 'ProvenanceAttestation', log: 'TransparencyLog', *, key: 'SignerKey | None' = None, metadata: 'dict[str, Any] | None' = None, timestamp_ms: 'int | None' = None) -> 'AttestationReceipt'"
+    },
+    "attestation_digest": {
+      "kind": "callable",
+      "signature": "(att: 'ProvenanceAttestation') -> 'bytes'"
+    },
+    "bootstrap_task_threshold_cis": {
+      "kind": "callable",
+      "signature": "(corpus: 'Iterable[dict]', *, backend: 'EmbeddingBackend | None' = None, target_recall: 'float' = 0.92, cost: \"'CostModel | None'\" = None, level: 'float' = 0.95, n_resamples: 'int' = 200, seed: 'int | None' = None) -> 'dict[str, object]'"
+    },
+    "bootstrap_threshold_ci": {
+      "kind": "callable",
+      "signature": "(corpus: 'Iterable[dict] | None' = None, *, backend: 'EmbeddingBackend | None' = None, target_recall: 'float' = 0.92, cost: \"'CostModel | None'\" = None, level: 'float' = 0.95, n_resamples: 'int' = 200, seed: 'int | None' = None, point: 'float | None' = None, theta: 'float | None' = None) -> 'ThresholdCI'"
+    },
+    "calibrate_sweep": {
+      "kind": "callable",
+      "signature": "(corpus: 'Iterable[dict]', *, backend: 'EmbeddingBackend | None' = None, thresholds: 'Iterable[float] | None' = None) -> 'CalibrationReport'"
+    },
+    "canonical_attestation": {
+      "kind": "callable",
+      "signature": "(att) -> 'dict[str, Any]'"
+    },
+    "canonical_epoch_seconds": {
+      "kind": "callable",
+      "signature": "(value: '_dt.datetime | int | float | None') -> 'int | None'"
+    },
+    "canonical_json_dumps": {
+      "kind": "callable",
+      "signature": "(value: 'Any') -> 'str'"
+    },
+    "canonical_json_loads": {
+      "kind": "callable",
+      "signature": "(blob: 'str | bytes') -> 'Any'"
+    },
+    "canonical_label": {
+      "kind": "callable",
+      "signature": "(label) -> 'dict[str, Any]'"
+    },
+    "canonical_label_set": {
+      "kind": "callable",
+      "signature": "(label_set) -> 'list[dict[str, Any]]'"
+    },
+    "canonical_marker_span": {
+      "kind": "callable",
+      "signature": "(span, *, include_inner: 'bool' = True) -> 'dict[str, Any]'"
+    },
+    "canonical_policy": {
+      "kind": "callable",
+      "signature": "(policy) -> 'dict[str, Any]'"
+    },
+    "canonical_rfc3339": {
+      "kind": "callable",
+      "signature": "(value: '_dt.datetime | int | float | None') -> 'str | None'"
+    },
+    "compare_run_files": {
+      "kind": "callable",
+      "signature": "(a: 'str | Path', b: 'str | Path') -> 'DecisionDiff'"
+    },
+    "compare_runs": {
+      "kind": "callable",
+      "signature": "(a: 'RunLog', b: 'RunLog') -> 'DecisionDiff'"
+    },
+    "compute_label_coverage": {
+      "kind": "callable",
+      "signature": "(text: 'str', markers: \"'list[MarkerSpan]'\", fallbacks: \"'list[MarkerSpan]'\") -> 'LabelCoverage'"
+    },
+    "compute_violation_paths": {
+      "kind": "callable",
+      "signature": "(graph: 'ProvenanceGraph') -> 'dict[str, set]'"
+    },
+    "cosine": {
+      "kind": "callable",
+      "signature": "(a: 'Iterable[float]', b: 'Iterable[float]') -> 'float'"
+    },
+    "create_audit_pack": {
+      "kind": "callable",
+      "signature": "(log_dir: 'str | Path', output: 'str | Path', key: 'SignerKey | None' = None, allow_missing_attestations: 'bool' = False) -> 'AuditPackResult'"
+    },
+    "decision_diff_to_json": {
+      "kind": "callable",
+      "signature": "(diff: 'DecisionDiff') -> 'str'"
+    },
+    "decision_diff_to_markdown": {
+      "kind": "callable",
+      "signature": "(diff: 'DecisionDiff') -> 'str'"
+    },
+    "default_idf_weights": {
+      "kind": "callable",
+      "signature": "() -> 'dict[int, float]'"
+    },
+    "discover_openai_tools": {
+      "kind": "callable",
+      "signature": "(bindings: 'Mapping[str, OpenAIToolBinding]') -> 'list[Mapping[str, Any]]'"
+    },
+    "embed": {
+      "kind": "callable",
+      "signature": "(text: 'str', *, idf: 'Mapping[int, float] | None' = None) -> 'tuple[float, ...]'"
+    },
+    "embed_markers": {
+      "kind": "callable",
+      "signature": "(payload: 'str', labelled_segments: 'Iterable[tuple[str, LabelSet]]', sidechannel: 'Sidechannel | None' = None, *, signed: 'bool' = False, stealth: 'bool' = False) -> 'tuple[str, Sidechannel]'"
+    },
+    "embedding_label_recovery": {
+      "kind": "callable",
+      "signature": "(output_text: 'str', sidechannel: 'Sidechannel', threshold: 'float' = 0.4, *, backend: \"'EmbeddingBackend | None'\" = None, chunk_chars: 'int | None' = None) -> 'list[MarkerSpan]'"
+    },
+    "evaluate_replay_corpus": {
+      "kind": "callable",
+      "signature": "(traces: 'Iterable[LLMTrace]', *, approx_threshold: 'float' = 0.3, corpus_path: 'str | None' = None) -> 'ReplayReport'"
+    },
+    "extract_all_spans": {
+      "kind": "callable",
+      "signature": "(payload: 'str') -> 'list[tuple[str, LabelSet, str]]'"
+    },
+    "filter_presets": {
+      "kind": "callable",
+      "signature": "(*, framework: 'str | None' = None, severity: 'str | None' = None, tags: 'Iterable[str] | None' = None) -> 'list[PresetInfo]'"
+    },
+    "fit_idf": {
+      "kind": "callable",
+      "signature": "(documents: 'Iterable[str]') -> 'dict[int, float]'"
+    },
+    "fit_kind_thresholds": {
+      "kind": "callable",
+      "signature": "(corpus: 'Iterable[dict]', *, backend: 'EmbeddingBackend | None' = None, target_recall: 'float' = 0.92, cost: 'CostModel | None' = None) -> 'KindThresholdMap'"
+    },
+    "fit_task_thresholds": {
+      "kind": "callable",
+      "signature": "(corpus: 'Iterable[dict]', *, backend: 'EmbeddingBackend | None' = None, target_recall: 'float' = 0.92, cost: \"'CostModel | None'\" = None) -> 'TaskThresholdMap'"
+    },
+    "float_to_ppm": {
+      "kind": "callable",
+      "signature": "(value: 'float') -> 'int'"
+    },
+    "format_hashedrekord_entry": {
+      "kind": "callable",
+      "signature": "(att: 'ProvenanceAttestation', sig_bytes: 'bytes', pub_key_pem_b64: 'str') -> 'dict[str, Any]'"
+    },
+    "get_default_backend": {
+      "kind": "callable",
+      "signature": "() -> 'EmbeddingBackend'"
+    },
+    "get_framework": {
+      "kind": "callable",
+      "signature": "(name: 'str') -> 'RegulatoryFramework'"
+    },
+    "get_logger": {
+      "kind": "callable",
+      "signature": "(name: 'Optional[str]' = None) -> 'logging.Logger'"
+    },
+    "get_tool_registry": {
+      "kind": "callable",
+      "signature": "() -> 'dict[str, ToolSpec]'"
+    },
+    "guard": {
+      "kind": "callable",
+      "signature": "(policy_source: 'str | Policy | None' = None, *, policy: 'str | Policy | None' = None, task: 'str | None' = None) -> 'AgentRun'"
+    },
+    "hybrid_sign": {
+      "kind": "callable",
+      "signature": "(payload: 'bytes', ed25519_seed: 'bytes', mldsa_keypair: 'MlDsaKeyPair') -> 'HybridSignatureBundle'"
+    },
+    "hybrid_verify": {
+      "kind": "callable",
+      "signature": "(payload: 'bytes', bundle: 'HybridSignatureBundle', ed25519_pub: 'bytes') -> 'bool'"
+    },
+    "install": {
+      "kind": "callable",
+      "signature": "(policy_source: 'str | Policy') -> 'AgentRun'"
+    },
+    "is_pq_enabled": {
+      "kind": "callable",
+      "signature": "() -> 'bool'"
+    },
+    "is_real_mldsa_available": {
+      "kind": "callable",
+      "signature": "() -> 'bool'"
+    },
+    "is_test_stub_enabled": {
+      "kind": "callable",
+      "signature": "() -> 'bool'"
+    },
+    "iter_runlog_events": {
+      "kind": "callable",
+      "signature": "(path: 'str | Path') -> 'Iterator[dict[str, Any]]'"
+    },
+    "list_frameworks": {
+      "kind": "callable",
+      "signature": "() -> 'list[str]'"
+    },
+    "list_presets": {
+      "kind": "callable",
+      "signature": "(framework: 'str | None' = None) -> 'list[str]'"
+    },
+    "list_starter_policies": {
+      "kind": "callable",
+      "signature": "() -> 'list[str]'"
+    },
+    "load_calibration_corpus": {
+      "kind": "callable",
+      "signature": "(path: 'str | Path | None' = None) -> 'list[dict]'"
+    },
+    "load_combined_bundle": {
+      "kind": "callable",
+      "signature": "(*entries: 'str') -> 'Policy'"
+    },
+    "load_framework_bundle": {
+      "kind": "callable",
+      "signature": "(framework: 'str') -> 'Policy'"
+    },
+    "load_owasp_top10_bundle": {
+      "kind": "callable",
+      "signature": "(only: 'Iterable[str] | None' = None) -> 'Policy'"
+    },
+    "load_preset": {
+      "kind": "callable",
+      "signature": "(name: 'str') -> 'Policy'"
+    },
+    "load_replay_corpus": {
+      "kind": "callable",
+      "signature": "(path: 'str | Path | None' = None) -> 'list[LLMTrace]'"
+    },
+    "load_starter_policy": {
+      "kind": "callable",
+      "signature": "() -> 'Policy'"
+    },
+    "make_backend": {
+      "kind": "callable",
+      "signature": "(name: 'str', **kwargs: 'Any') -> 'EmbeddingBackend'"
+    },
+    "merkle_consistency_proof": {
+      "kind": "callable",
+      "signature": "(leaves: 'list[bytes]', m: 'int', n: 'int') -> 'list[bytes]'"
+    },
+    "merkle_inclusion_proof": {
+      "kind": "callable",
+      "signature": "(leaves: 'list[bytes]', index: 'int') -> 'list[bytes]'"
+    },
+    "merkle_leaf_hash": {
+      "kind": "callable",
+      "signature": "(data: 'bytes') -> 'bytes'"
+    },
+    "merkle_node_hash": {
+      "kind": "callable",
+      "signature": "(left: 'bytes', right: 'bytes') -> 'bytes'"
+    },
+    "merkle_root": {
+      "kind": "callable",
+      "signature": "(leaves: 'list[bytes]') -> 'bytes'"
+    },
+    "merkle_verify_consistency": {
+      "kind": "callable",
+      "signature": "(old_size: 'int', new_size: 'int', old_root: 'bytes', new_root: 'bytes', proof: 'list[bytes]') -> 'bool'"
+    },
+    "merkle_verify_inclusion": {
+      "kind": "callable",
+      "signature": "(leaf: 'bytes', index: 'int', tree_size: 'int', proof: 'list[bytes]', root: 'bytes') -> 'bool'"
+    },
+    "min_cost_threshold": {
+      "kind": "callable",
+      "signature": "(corpus: 'Iterable[dict]', cost: 'CostModel', *, backend: 'EmbeddingBackend | None' = None) -> 'tuple[float, CalibrationPoint]'"
+    },
+    "normalise_policy_source": {
+      "kind": "callable",
+      "signature": "(source: 'str') -> 'str'"
+    },
+    "open_audit_pack": {
+      "kind": "callable",
+      "signature": "(pack_path: 'str | Path') -> 'dict[str, Any]'"
+    },
+    "parse_markers": {
+      "kind": "callable",
+      "signature": "(payload: 'str', sidechannel: 'Sidechannel', *, require_signed: 'bool' = False) -> 'list[MarkerSpan]'"
+    },
+    "parse_policy": {
+      "kind": "callable",
+      "signature": "(source: 'str') -> 'Policy'"
+    },
+    "parse_policy_content_uri": {
+      "kind": "callable",
+      "signature": "(uri: 'str') -> 'tuple[str, str]'"
+    },
+    "point_with_ci": {
+      "kind": "callable",
+      "signature": "(point: 'CalibrationPoint', level: 'float' = 0.95) -> 'dict'"
+    },
+    "policy_content_uri": {
+      "kind": "callable",
+      "signature": "(source: 'PolicyLike', *, name: 'str' = 'policy.fw', short: 'bool' = False) -> 'str'"
+    },
+    "policy_content_uri_from_path": {
+      "kind": "callable",
+      "signature": "(path: 'str | Path', *, short: 'bool' = False) -> 'str'"
+    },
+    "ppm_to_float": {
+      "kind": "callable",
+      "signature": "(ppm: 'int') -> 'float'"
+    },
+    "pr_auc": {
+      "kind": "callable",
+      "signature": "(report: 'CalibrationReport') -> 'float'"
+    },
+    "preset_info": {
+      "kind": "callable",
+      "signature": "(name: 'str') -> 'PresetInfo'"
+    },
+    "preset_path": {
+      "kind": "callable",
+      "signature": "(name: 'str') -> 'Path'"
+    },
+    "read_calibration_file": {
+      "kind": "callable",
+      "signature": "(path: 'str | Path') -> 'CalibrationFile'"
+    },
+    "recalibrate": {
+      "kind": "callable",
+      "signature": "(task: 'str', corpus: 'Iterable[dict] | str | Path', *, folds: 'int' = 5, target_recall: 'float' = 0.92, backend: 'EmbeddingBackend | None' = None, cost: \"'CostModel | None'\" = None, calibration_path: 'str | Path | None' = None, notes: 'str | None' = None) -> 'RecalibrateResult'"
+    },
+    "recommend_threshold": {
+      "kind": "callable",
+      "signature": "(corpus: 'Iterable[dict]', target_recall: 'float' = 0.92, *, backend: 'EmbeddingBackend | None' = None) -> 'tuple[float, CalibrationPoint]'"
+    },
+    "redact_value": {
+      "kind": "callable",
+      "signature": "(value: 'Any', tainted: 'dict[str, LabelSet]') -> 'tuple[Any, list[dict[str, Any]]]'"
+    },
+    "regression_to_json": {
+      "kind": "callable",
+      "signature": "(report: 'RegressionReport', indent: 'int | None' = 2) -> 'str'"
+    },
+    "regression_to_markdown": {
+      "kind": "callable",
+      "signature": "(report: 'RegressionReport') -> 'str'"
+    },
+    "render_explain": {
+      "kind": "callable",
+      "signature": "(log: 'RunLog', selector: 'ExplainSelector') -> 'str'"
+    },
+    "set_default_backend": {
+      "kind": "callable",
+      "signature": "(backend: 'EmbeddingBackend') -> 'EmbeddingBackend'"
+    },
+    "sign_attestation": {
+      "kind": "callable",
+      "signature": "(att: 'ProvenanceAttestation', secret: 'bytes') -> 'ProvenanceAttestation'"
+    },
+    "slice_graph": {
+      "kind": "callable",
+      "signature": "(graph: 'ProvenanceGraph', *, node_ids: 'Iterable[str]', hops: 'int' = 1) -> 'ProvenanceGraph'"
+    },
+    "starter_policy_path": {
+      "kind": "callable",
+      "signature": "()"
+    },
+    "stratified_sweep": {
+      "kind": "callable",
+      "signature": "(corpus: 'Iterable[dict]', *, backend: 'EmbeddingBackend | None' = None) -> 'StratifiedReport'"
+    },
+    "summarize_run": {
+      "kind": "callable",
+      "signature": "(log: 'RunLog') -> 'RunMetrics'"
+    },
+    "summarize_runlog": {
+      "kind": "callable",
+      "signature": "(path: 'str | Path') -> 'RunMetrics'"
+    },
+    "summarize_runs": {
+      "kind": "callable",
+      "signature": "(paths: 'Sequence[str | Path]') -> 'RunMetrics'"
+    },
+    "to_canonical_dict": {
+      "kind": "callable",
+      "signature": "(obj: 'Any') -> 'Any'"
+    },
+    "to_canonical_json": {
+      "kind": "callable",
+      "signature": "(obj: 'Any') -> 'str'"
+    },
+    "to_cytoscape": {
+      "kind": "callable",
+      "signature": "(graph: 'ProvenanceGraph') -> 'dict'"
+    },
+    "to_dot": {
+      "kind": "callable",
+      "signature": "(graph: 'ProvenanceGraph', *, title: 'str | None' = None, rankdir: 'str' = 'LR', highlight: 'str | None' = None) -> 'str'"
+    },
+    "to_html": {
+      "kind": "callable",
+      "signature": "(graph: 'ProvenanceGraph', *, title: 'str | None' = None, embed: 'str' = 'mermaid') -> 'str'"
+    },
+    "to_mermaid": {
+      "kind": "callable",
+      "signature": "(graph: 'ProvenanceGraph', *, title: 'str | None' = None, direction: 'str' = 'LR', highlight: 'str | None' = None) -> 'str'"
+    },
+    "tool": {
+      "kind": "callable",
+      "signature": "(*, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None, name: 'str | None' = None, tenant: 'str | None' = None) -> \"'Callable[[Callable[..., Any]], Callable[..., Any]]'\""
+    },
+    "validate_bundle": {
+      "kind": "callable",
+      "signature": "(bundle_type: 'str', data: 'Any', *, raise_on_error: 'bool' = True) -> 'list[str]'"
+    },
+    "validate_cyclonedx_bom": {
+      "kind": "callable",
+      "signature": "(bom: 'dict[str, Any]') -> 'None'"
+    },
+    "verify_attestation": {
+      "kind": "callable",
+      "signature": "(att: 'ProvenanceAttestation', secret: 'bytes') -> 'bool'"
+    },
+    "verify_attestation_receipt": {
+      "kind": "callable",
+      "signature": "(att: 'ProvenanceAttestation', receipt: 'AttestationReceipt', *, require_signed_sth: 'bool' = True) -> 'bool'"
+    },
+    "verify_audit_pack": {
+      "kind": "callable",
+      "signature": "(pack_path: 'str | Path') -> 'bool'"
+    },
+    "verify_rekor_anchor": {
+      "kind": "callable",
+      "signature": "(att: 'ProvenanceAttestation') -> 'bool'"
+    },
+    "verify_rekor_inclusion_math": {
+      "kind": "callable",
+      "signature": "(entry: 'RekorLogEntry') -> 'bool'"
+    },
+    "wilson_interval": {
+      "kind": "callable",
+      "signature": "(successes: 'int', n: 'int', level: 'float' = 0.95) -> 'ConfidenceInterval'"
+    },
+    "wrap_anthropic_llm": {
+      "kind": "callable",
+      "signature": "(client: 'Any', *, model: 'str | None' = None) -> 'LLMShim'"
+    },
+    "wrap_autogen_agent": {
+      "kind": "callable",
+      "signature": "(agent: 'Any', *, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None, per_tool_returns: 'Mapping[str, Any] | None' = None, per_tool_accepts: 'Mapping[str, Mapping[str, Any]] | None' = None) -> 'dict[str, AutoGenToolBinding]'"
+    },
+    "wrap_autogen_tool": {
+      "kind": "callable",
+      "signature": "(ag_tool: 'Any', *, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None, name: 'str | None' = None, description: 'str | None' = None) -> 'AutoGenToolBinding'"
+    },
+    "wrap_autogen_tools": {
+      "kind": "callable",
+      "signature": "(ag_tools: 'Iterable[Any]', *, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None, per_tool_returns: 'Mapping[str, Any] | None' = None, per_tool_accepts: 'Mapping[str, Mapping[str, Any]] | None' = None) -> 'dict[str, AutoGenToolBinding]'"
+    },
+    "wrap_bedrock_llm": {
+      "kind": "callable",
+      "signature": "(client: 'Any', *, model_id: 'str | None' = None) -> 'LLMShim'"
+    },
+    "wrap_crewai_agent": {
+      "kind": "callable",
+      "signature": "(agent: 'Any', *, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None, per_tool_returns: 'Mapping[str, Any] | None' = None, per_tool_accepts: 'Mapping[str, Mapping[str, Any]] | None' = None) -> 'dict[str, CrewAIToolBinding]'"
+    },
+    "wrap_crewai_tool": {
+      "kind": "callable",
+      "signature": "(crew_tool: 'Any', *, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None, name: 'str | None' = None) -> 'CrewAIToolBinding'"
+    },
+    "wrap_crewai_tools": {
+      "kind": "callable",
+      "signature": "(crew_tools: 'Iterable[Any]', *, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None, per_tool_returns: 'Mapping[str, Any] | None' = None, per_tool_accepts: 'Mapping[str, Mapping[str, Any]] | None' = None) -> 'dict[str, CrewAIToolBinding]'"
+    },
+    "wrap_langchain_tool": {
+      "kind": "callable",
+      "signature": "(lc_tool: 'Any', *, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None, name: 'str | None' = None) -> 'LangChainToolBinding'"
+    },
+    "wrap_langchain_tools": {
+      "kind": "callable",
+      "signature": "(lc_tools: 'Iterable[Any]', *, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None, per_tool_returns: 'Mapping[str, Any] | None' = None, per_tool_accepts: 'Mapping[str, Mapping[str, Any]] | None' = None) -> 'dict[str, LangChainToolBinding]'"
+    },
+    "wrap_mcp_server": {
+      "kind": "callable",
+      "signature": "(client: 'Any', *, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None, per_tool_returns: 'Mapping[str, Any] | None' = None, per_tool_accepts: 'Mapping[str, Mapping[str, Any]] | None' = None, only: 'Iterable[str] | None' = None) -> 'dict[str, MCPToolBinding]'"
+    },
+    "wrap_mcp_tool": {
+      "kind": "callable",
+      "signature": "(client: 'Any', tool_schema: 'Mapping[str, Any]', *, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None) -> 'MCPToolBinding'"
+    },
+    "wrap_openai_llm": {
+      "kind": "callable",
+      "signature": "(client: 'Any', *, model: 'str | None' = None, ecosystem: 'str' = 'openai') -> 'LLMShim'"
+    },
+    "wrap_openai_tool": {
+      "kind": "callable",
+      "signature": "(schema: 'Mapping[str, Any]', impl: 'Callable[..., Any]', *, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None) -> 'OpenAIToolBinding'"
+    },
+    "wrap_openai_tools": {
+      "kind": "callable",
+      "signature": "(schemas: 'Sequence[Mapping[str, Any]]', impls: 'Mapping[str, Callable[..., Any]]', *, returns: 'Any' = None, accepts: 'Mapping[str, Any] | None' = None, per_tool_returns: 'Mapping[str, Any] | None' = None, per_tool_accepts: 'Mapping[str, Mapping[str, Any]] | None' = None) -> 'dict[str, OpenAIToolBinding]'"
+    },
+    "wrap_vllm_llm": {
+      "kind": "callable",
+      "signature": "(client: 'Any', *, model: 'str | None' = None) -> 'LLMShim'"
+    },
+    "write_calibration_file": {
+      "kind": "callable",
+      "signature": "(path: 'str | Path', calibration: 'CalibrationFile | TaskThresholdMap', *, backend: 'str | None' = None, target_recall: 'float | None' = None, cost_model: 'object | None' = None, notes: 'str | None' = None, corpus_path: 'str | Path | None' = None, theta_ci: 'Mapping[str, object] | None' = None) -> 'CalibrationFile'"
+    }
+  }
+}

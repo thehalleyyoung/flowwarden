@@ -1,0 +1,21 @@
+usage: flowwarden bench-llm-replay [-h] [--corpus CORPUS]
+                                   [--approx-threshold APPROX_THRESHOLD]
+                                   [--model-class MODEL_CLASS] [--verdicts]
+                                   [--write-results WRITE_RESULTS]
+                                   [--min-preservation MIN_PRESERVATION]
+                                   [--min-total-recovery MIN_TOTAL_RECOVERY]
+
+options:
+  -h, --help            show this help message and exit
+  --corpus CORPUS       path to replay corpus.jsonl (default: bundled)
+  --approx-threshold APPROX_THRESHOLD
+                        Jaccard threshold for approximate label recovery
+  --model-class MODEL_CLASS
+                        filter to a single model_class
+  --verdicts            include per-trace verdicts in JSON output
+  --write-results WRITE_RESULTS
+                        also write JSON report to this path
+  --min-preservation MIN_PRESERVATION
+                        exit 1 if any class preservation falls below this
+  --min-total-recovery MIN_TOTAL_RECOVERY
+                        exit 1 if any class total_recovery falls below this

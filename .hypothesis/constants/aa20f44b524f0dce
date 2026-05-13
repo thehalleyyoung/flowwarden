@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/sdk/python/__init__.py
+# hypothesis_version: 6.148.7
+
+[b'\x00', b'\xed\x01', -121665, 252, 255, 121666, 27742317777372353535851937790883648493, ',', '1', ':', 'Attestation', 'alg', 'big', 'body', 'chain', 'did:key:z', 'ed25519', 'ed25519:', 'hmac-sha256:', 'hybrid_signatures', 'label_coverage', 'label_inheritance', 'little', 'load_attestation', 'policy_decisions', 'policy_version', 'prev', 'response_hash', 'run_id', 'schema', 'sig', 'signature_chain', 'signer', 'transparency_anchors', 'utf-8', 'verify_attestation', 'verify_ed25519', 'verify_hmac']

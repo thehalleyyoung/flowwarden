@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/comet_sigma/l1_runtime_projection.py
+# hypothesis_version: 6.148.7
+
+[1.0, 10.0, 60.0, 600.0, '$schema', '0.0.1', '10m', '10s', '1m', '1s', '2.1.0', 'AGGREGATE_NAMES', 'AnomalyThreshold', 'CS-L1-001', 'L1', 'STANDARD_WINDOWS', 'TemporalProjection', 'WINDOW_10M', 'WINDOW_10S', 'WINDOW_1M', 'WINDOW_1S', 'WindowProjection', 'WindowSpec', 'aggregate', 'aggregate_names', 'aggregates', 'base_feature', 'base_features', 'defaultConfiguration', 'driver', 'error', 'error_above', 'events_observed', 'feature', 'fullDescription', 'id', 'informationUri', 'label', 'level', 'message', 'name', 'note', 'note_above', 'now', 'observed_value', 'projection_now', 'projections', 'properties', 'results', 'ruleId', 'rules', 'run_id', 'run_uri', 'runs', 'seconds', 'shortDescription', 'text', 'tool', 'version', 'warn_above', 'warning', 'window', 'windows']

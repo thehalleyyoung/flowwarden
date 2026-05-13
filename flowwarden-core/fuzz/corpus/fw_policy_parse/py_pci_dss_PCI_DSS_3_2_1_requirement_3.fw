@@ -1,0 +1,29 @@
+# PCI-DSS v3.2.1 Requirement 3 — Protect Stored Cardholder Data
+#
+# Primary Account Number (PAN), CVV2, full track data, and PIN
+# block must not flow to any non-PCI-scoped sink.
+
+forbid label(pan)            flow_to tool(send_email).
+forbid label(pan)            flow_to tool(send_*).
+forbid label(pan)            flow_to tool(http_*).
+forbid label(pan)            flow_to tool(slack_*).
+forbid label(pan)            flow_to tool(log_*).
+forbid label(pan)            flow_to tool(file_write).
+forbid label(pan)            flow_to llm_call(*).
+forbid label(pan)            flow_to sink(external).
+
+# CVV / CVV2 / CAV2 / CID — never stored after authorization (3.2.2).
+forbid label(cvv)            flow_to tool(database_write).
+forbid label(cvv)            flow_to tool(database_insert).
+forbid label(cvv)            flow_to tool(file_write).
+forbid label(cvv)            flow_to tool(log_*).
+forbid label(cvv)            flow_to sink(persistent_store).
+forbid label(cvv)            flow_to sink(external).
+
+# PIN / PIN block (3.2.3) — never stored, never transmitted unencrypted.
+forbid label(pin_block)      flow_to sink(external).
+forbid label(pin_block)      flow_to sink(persistent_store).
+
+# Full magnetic-stripe / chip track data (3.2.1).
+forbid label(track_data)     flow_to sink(external).
+forbid label(track_data)     flow_to sink(persistent_store).

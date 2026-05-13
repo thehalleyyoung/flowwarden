@@ -1,0 +1,1 @@
+forbid label(secret) flow_to tool(chat_completion).

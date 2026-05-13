@@ -1,0 +1,45 @@
+[
+  {
+    "quarter": "2026-Q2",
+    "generated_at": "2026-05-12T01:48:45Z",
+    "flowwarden_version": "0.0.1",
+    "corpus_sha256": "sha256:86451a869b2d9ea4f3ae3216b1030caa69494fcd86916cf8a9267eebf5587714",
+    "per_class": [
+      {
+        "model_class": "Claude-3-class",
+        "n": 1050,
+        "preserved": 1050,
+        "recoverable": 0,
+        "dropped": 0,
+        "preservation_rate": 1.0,
+        "total_recovery_rate": 1.0,
+        "label_recall_rate": 1.0,
+        "passes_v01_target": true
+      },
+      {
+        "model_class": "GPT-4-class",
+        "n": 1050,
+        "preserved": 1047,
+        "recoverable": 2,
+        "dropped": 1,
+        "preservation_rate": 0.997143,
+        "total_recovery_rate": 0.999048,
+        "label_recall_rate": 0.999048,
+        "passes_v01_target": true
+      },
+      {
+        "model_class": "Llama-70B-class",
+        "n": 1050,
+        "preserved": 1046,
+        "recoverable": 2,
+        "dropped": 2,
+        "preservation_rate": 0.99619,
+        "total_recovery_rate": 0.998095,
+        "label_recall_rate": 0.998095,
+        "passes_v01_target": true
+      }
+    ],
+    "all_pass": true,
+    "signer": "did:key:z6MkuTvnkV5x8JK5YwRNbxtihfhW2xvgvsDGUo2gKWT59c7P"
+  }
+]

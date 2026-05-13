@@ -1,500 +1,398 @@
 # flowwarden
 
-**A cross-tool dataflow taint analyzer for LLM-agent toolchains, with
-semantic taint propagation through LLM rewrites and proof-carrying
-outputs.** flowwarden treats an agent run as a directed graph of tool
-calls and LLM calls, tags every byte of every tool output with the
-labels of the inputs that produced it, threads those labels *through*
-LLM paraphrase / summarise / translate steps using a marker
-sidechannel (with an embedding-distance fallback), and evaluates a
-declarative policy DSL that forbids or permits specific labelled
-flows from sources to sinks.
+flowwarden is a Python information-flow-control toolkit for LLM-agent
+applications. It labels tool outputs, tracks how those labels move through
+subsequent tool and LLM calls, evaluates declarative `.fw` policies over the
+resulting flow, and can emit provenance graphs, run logs, SARIF reports, and
+signed attestations for offline review.
 
-For each agent response, flowwarden emits a `provenance_graph` (a DAG
-mapping each output byte to the tool calls that contributed to it)
-and a signed `ProvenanceAttestation` (CycloneDX-AI compatible) that a
-downstream auditor or regulator can verify against the same policy
-without access to the agent's source code.
+## Motivation
 
-It is **not** a per-call policy engine ([toolwarden](../toolwarden/)).
-It is **not** a prompt classifier (Lakera Guard, llm-guard,
-PromptGuard). It is **not** a generic source-code SAST taint engine
-(Bandit, Semgrep, CodeQL, FlowDroid). It is **not** an offline
-trace-auditing research tool (NeuroTaint). It is **not** a fuzzer
-(AgentFuzz). It is the runtime + static information-flow-control
-layer for LLM agents that none of those tools provide.
+LLM agents routinely move data across tools: CRM lookups feed prompts, prompts
+feed model rewrites, rewrites feed email, shell, database, or ticketing tools.
+Per-call authorization and prompt classification are useful, but they do not
+answer the cross-call question: *which earlier data influenced this later sink?*
 
----
+The hard part is that an LLM can paraphrase, summarize, translate, or reformat
+sensitive text. flowwarden's runtime model treats labels as semantic taint: a
+customer record labelled `pii` should still be treated as `pii` after it passes
+through an LLM rewrite, even if the exact bytes change.
 
-## Status
+The implemented Python package focuses on four audit primitives: labelled tool
+annotations, source-to-sink policy rules, provenance graphs that explain the
+flow through tool and LLM nodes, and attestations whose signatures can be
+checked without replaying the agent.
 
-Pre-v0. Active design + scaffolding. v0.1 target is the Python SDK
-(label model, static analyser, runtime middleware with marker
-sidechannel, provenance graph store, Datalog policy evaluator, and
-attestation emitter) wired against OpenAI tools, LangChain tools, and
-MCP servers.
+Compared with single-process taint libraries, fuzzers, prompt guards, and
+source-code-only SAST tools, flowwarden is aimed at runtime and static dataflow
+in agent toolchains. It is closest to an IFC layer for agent runs: labels attach
+to data, policies say where those labels may flow, and run artifacts show what
+happened.
 
----
+## Technical ideas
 
-## Why nothing else fills this gap
+### Label model and tool annotations
 
-This is the load-bearing section. Every named tool below is a real,
-shipping project (or a real published paper) as of May 2026.
+The label model lives in `flowwarden/labels.py`. A `Label` has a name, a
+confidentiality level (`public`, `internal`, `confidential`, `restricted`, or
+`secret`), an optional role, and arbitrary string attributes. `LabelSet` is an
+immutable set with join/meet-style operations and pattern matching. `Lattice`
+implements the level ordering used by `flows_to()`.
 
-- **llm-taint** (PyPI) — pure-Python single-process taint label
-  tracking on Python values; raises if a tainted value reaches a
-  sink. Does **not** survive LLM rewriting (paraphrase loses the
-  label), no cross-process / cross-tool flow, no provenance graph,
-  no policy DSL.
-
-- **AgentFuzz** (LFYSec/AgentFuzz) — academic directed-greybox fuzzer
-  for LLM agents using static taint. A *fuzzer* for offline bug
-  discovery, not a runtime IFC layer; does not enforce flow rules in
-  production.
-
-- **FIDES** (research, defendai.blog) — published label-lattice IFC
-  design for LLM agents. No production OSS code, no integration with
-  any real agent framework, no shipping policy DSL.
-
-- **NeuroTaint** (arXiv research) — semantic information-flow
-  tracking; offline provenance auditing only, research-grade, no
-  production library, no DSL, no attestation format.
-
-- **OpenTaint** (opentaint.org) — generic Java/Kotlin taint engine
-  for AI-era SAST. Analyses *code*, not *agent runs*; not LLM-aware,
-  no agent-toolchain semantics, no propagation through LLM rewrites.
-
-- **Microsoft Agent Governance Toolkit** (Apr 2026) — runtime policy
-  engine for agent governance. Operates on policies, not on
-  byte-level dataflow; does not track which output token came from
-  which tool call, no provenance-graph or attestation primitive.
-
-- **Lakera Guard / llm-guard / PromptGuard** — per-prompt classifiers
-  (PII, jailbreak, toxicity) on input/output strings. Stateless
-  across calls; no cross-tool flow, no labels, no provenance.
-
-- **Bandit / PyT / Semgrep (taint mode) / CodeQL / Joern / FlowDroid**
-  — general-purpose source-code SAST taint analysers. Do not model
-  an LLM agent as a graph of tool calls plus non-deterministic LLM
-  nodes, and cannot track flow that goes "through the LLM."
-
-- **toolwarden** (sibling repo) — per-call policy enforcement and
-  signed decision audit. Does not analyse cross-call dataflow and
-  does not tag returned data with provenance labels.
-
-- **OWASP LLM Top 10 (2025)** — explicitly recommends "cross-tool
-  taint tracking and information-flow control for agent toolchains"
-  in its prevention guidance for LLM-2 (Sensitive Information
-  Disclosure) and LLM-6 (Excessive Agency), and notes that no
-  shipping OSS implementation exists.
-
-There is no production-grade open-source library that (a) tags every
-byte produced by an LLM agent with the tools/inputs that contributed
-to it, (b) propagates those labels semantically across LLM rewrites
-(paraphrase, summarise, translate), (c) lets you write declarative
-cross-tool flow rules ("no PII may flow from CRM tool to email tool,
-regardless of how many LLM rewrites it passes through"), and (d)
-ships a per-output provenance graph that downstream auditors can
-verify. **flowwarden is that library.**
-
----
-
-## What "specific" looks like
-
-### 1. Tool annotations (the inference layer)
-
-Annotations are read by both the static analyser and the runtime
-middleware. They produce labels on tool returns and assert label
-expectations on tool arguments.
+Tool declarations live in `flowwarden/tools.py`. The `@tool` decorator records a
+`ToolSpec` in a registry and wraps the callable so an active `AgentRun` can
+intercept the call. `returns=` may be a label, labels, strings, or a callable;
+`accepts=` declares expected labels for sink arguments. `ToolResult` and
+`DeclaredLabels` expose typed runtime/static metadata.
 
 ```python
-from flowwarden import tool, Label
+from flowwarden import Label, tool
 
-PII      = Label("pii",      level="confidential")
-SECRET   = Label("secret",   level="restricted")
-EXTERNAL = Label("external", role="sink")
+PII = Label("pii", level="confidential")
 
-@tool(returns=PII, accepts={"customer_id": "internal"})
-def lookup_customer(customer_id: str) -> dict: ...
+@tool(returns=PII)
+def lookup_customer(customer_id: str) -> str:
+    return f"Customer {customer_id}: ssn 123-45-6789"
 
-@tool(returns=SECRET)
-def read_api_key(name: str) -> str: ...
-
-@tool(accepts={"to": EXTERNAL, "body": EXTERNAL})
-def send_email(to: str, body: str) -> None: ...
+@tool(accepts={"body": "external"})
+def send_email(to: str, body: str) -> None:
+    ...
 ```
 
-`returns=` may be a single `Label`, a tuple, or a callable
-`(args, result) -> set[Label]` for label-on-content (e.g. only label
-fields whose key matches `email|phone|ssn`).
+### Static analyser
 
-### 2. Static analysis pass
+`flowwarden/static/__init__.py` implements a Python AST analyser. It discovers
+`@tool`-decorated functions, parses coarse label hints from `returns=` and
+`accepts=`, and tracks intra-procedural flows through assignments, f-strings,
+concatenation, `.format()`, and later tool calls. It emits JSON and SARIF via
+`flowwarden static` / `flowwarden ci scan`.
 
-```
-flowwarden static ./agent_app/ --policy policy.fw --sarif report.sarif
-```
+The static analyser is intentionally Python-focused and intra-procedural in the
+code read here. It is useful for patterns such as "tool A returns PII, the same
+function passes that value to tool B," but it is not a whole-program,
+multi-language taint engine.
 
-Walks the codebase with the Python AST, discovers all
-`@tool`-decorated callables, builds the *tool-call graph* that any
-plausible agent run could produce, and reports every flow violation
-the policy DSL forbids. Output is a JSON report and a SARIF file for
-CI integration. Static-only flows (source and sink decided at
-definition time) are caught without any runtime trace.
+### Runtime middleware and marker sidechannel
 
-### 3. Runtime instrumentation
+`flowwarden/runtime/__init__.py` provides `install(policy_source)`, which returns
+an `AgentRun` context manager. While active, decorated tools route through
+`AgentRun.invoke_tool()`, LLM calls can route through `AgentRun.llm_call()`, and
+policy decisions are written to the run log and provenance graph.
 
-For non-deterministic flows that static analysis cannot fully resolve
-(LLM-chosen sequences, content-dependent labels, cross-process calls),
-install a runtime middleware:
+`flowwarden/sidechannel.py` implements the marker sidechannel. Labelled prompt
+segments can be wrapped as visible XML-like spans:
 
-```python
-from flowwarden.runtime import install
-
-install(agent, policy="./policy.fw")
+```xml
+<fw:span id="1" labels="pii">Customer c-42: ssn 123-45-6789</fw:span>
 ```
 
-`install()` wraps every LLM call and every tool call. Tool returns
-are tagged with the labels declared by their `@tool(returns=...)`
-annotation. Labels are threaded through the LLM via the **label
-sidechannel** below. At every sink, flowwarden either raises
-`FlowViolation` or returns a redacted output, depending on policy.
+`Sidechannel` stores `id -> labels`, `embed_markers()` injects markers,
+`parse_markers()` reconstructs labels from model output, and `strip_markers()`
+removes marker syntax from final text. The parser handles nested spans, unknown
+attributes, optional HMAC marker MACs, and a zero-width "stealth" marker dialect.
+The grammar is also documented in `grammar/marker.lark`, with validation helpers
+in `flowwarden/marker_grammar.py`.
 
-### 4. The label sidechannel — the key technical idea
+### Semantic fallback
 
-When a tool returns labelled data and that data is passed to the LLM:
+When markers are lost, `flowwarden/sidechannel.py` includes
+`approximate_label_recovery()` and related recovery helpers. A deterministic
+embedding-style fallback is implemented in `flowwarden/embedding.py`: hashed
+character n-gram embeddings, cosine similarity, sentence splitting,
+`embedding_label_recovery()`, and pluggable backend protocols. Calibration code
+lives in `flowwarden/calibration.py`, and benchmark/corpus directories exist
+under `benchmarks/`.
 
-1. **Marker substitution.** Labelled spans in the prompt are replaced
-   with `<fw:span id="42" labels="pii,customer_data">...</fw:span>`.
-   Marker IDs and label sets are stored in a per-call sidechannel
-   table.
-2. **LLM operates on placeholders.** Modern LLMs reliably preserve
-   XML-like markers across paraphrase, summarise, translate, and
-   format-conversion operations.
-3. **Marker reconstruction.** flowwarden parses the markers in the
-   response. Tokens *within* a `<fw:span>` inherit its labels
-   directly. Tokens *adjacent to or derived from* a span (per the
-   LLM's own description, e.g. "I summarised the customer record")
-   are flagged for semantic-propagation review.
-4. **Embedding fallback.** Where marker preservation is unreliable,
-   flowwarden falls back to **embedding-distance label propagation**:
-   it embeds each tool output and each output sentence; sentences
-   with cosine similarity > θ to a labelled tool output inherit that
-   label. Default θ is task-tuned and configurable in policy.
-5. **Provenance graph emission.** Both modes produce a per-run DAG
-   whose nodes are tool/LLM calls and whose edges are labelled
-   byte-flows:
+The runtime code currently read calls the sidechannel's approximate recovery path
+when no output markers survive. The embedding module is implemented and exposed,
+but users should verify the exact runtime path they rely on before claiming a
+model-specific preservation or recall rate.
 
-```json
-{
-  "run_id": "01JXR8K9...",
-  "nodes": [
-    {"id": "t1", "kind": "tool_call", "name": "lookup_customer",
-     "labels_out": ["pii"], "byte_range": [0, 248]},
-    {"id": "l1", "kind": "llm_call",  "model": "gpt-4o-2026-03",
-     "markers_in": ["fw:42"], "markers_out": ["fw:42"]},
-    {"id": "t2", "kind": "tool_call", "name": "send_email",
-     "labels_in": ["pii"], "policy_decision": "forbid"}
-  ],
-  "edges": [
-    {"from": "t1", "to": "l1", "labels": ["pii"], "channel": "marker:fw:42"},
-    {"from": "l1", "to": "t2", "labels": ["pii"], "channel": "marker:fw:42"}
-  ]
-}
-```
+### Policy DSL
 
-### 5. The policy DSL (`policy.fw`)
+Policies are `.fw` files. The grammar source is `grammar/policy.lark`; the main
+parser/evaluator implementation is in `flowwarden/policy.py`, with formatting,
+printing, linting, URI/content-address helpers, and bundled presets in adjacent
+modules and `flowwarden/policies/`.
 
-Datalog-flavoured. Predicates over labels, tools, sinks, calls, and
-ordering. Compiled to a typed AST and evaluated against
-provenance-graph facts.
+Implemented statement families include:
 
-```
-# forbid pii leaving the org
-forbid label(pii) flow_to sink(external).
+```fw
+# Labelled data may not flow to a matching tool sink.
+forbid label(pii) flow_to tool(send_email).
 
-# forbid secrets ever entering an LLM context window
-forbid label(secret) flow_to llm_call(*).
+# Labelled data may be redacted instead of blocked.
+redact label(phi) flow_to llm_call(*).
 
-# require explicit authority escalation for write tools after read tools
+# Context predicates and boolean composition are supported.
+forbid label(pii) flow_to tool(*) where tool.tenant != "acme".
+
+# LLM and sink requirements are represented in the DSL.
+require provenance_coverage(0.80) at sink(audit_export).
+require attestation(signed=true) at sink(audit_export).
+
+# Temporal rules over agent events/tool ordering are represented.
 require authority_check before tool(write_*) when tool(read_*) preceded.
 
-# any output crossing the agent → user boundary must be ≥ 95% covered
-require provenance_coverage(0.95) at sink(user_response).
-
-# cross-tenant isolation
-forbid label(tenant=A) flow_to tool(*) where tool.tenant != "A".
-
-# PII may pass through the summariser only if the summary is also pii-labelled
-allow label(pii) flow_to tool(summariser) if propagate(label=pii) to_output.
-
-# external untrusted inputs may not feed shell or sql tools
-forbid label(external_input) flow_to tool(shell_*).
-forbid label(external_input) flow_to tool(sql_execute).
-
-# embedding-fallback θ for the customer-support task
-config embedding_theta = 0.78 for task("customer-support").
-
-# attestations on regulator-reachable responses must be verifier-signed
-require attestation(signed=true) at sink(audit_export).
+# Runtime/semantic-propagation configuration can live in policy.
+config embedding_theta = 0.78.
 ```
 
-### 6. Proof-carrying outputs
+The evaluator is pure Python in the main package. The Rust workspace contains a
+smaller `fw_policy` skeleton/evaluator for core experiments, not a full
+replacement for the Python DSL implementation.
 
-Every agent response can be wrapped with a signed
-`ProvenanceAttestation` (CycloneDX-AI compatible) so downstream
-consumers can verify against the policy without access to the agent
-code or LLM call records:
+### Provenance graph and store
 
-```json
-{
-  "schema": "cyclonedx-ai/1.0",
-  "run_id": "01JXR8K9...",
-  "response_hash": "sha256:9c4b...",
-  "provenance_graph_hash": "sha256:1e72...",
-  "label_inheritance": [
-    {"output_bytes": [0, 96], "labels": ["pii"], "via": ["t1", "l1"]}
-  ],
-  "policy_version": "policy.fw@sha256:abcd...",
-  "policy_decisions": [
-    {"rule": "forbid pii flow_to sink(external)", "fired": false}
-  ],
-  "signer": "did:key:z6Mk...",
-  "sig":    "ed25519:..."
-}
+The runtime records nodes and edges using `flowwarden/provenance/graph.py`:
+`ProvenanceGraph`, `ProvenanceNode`, and `ProvenanceEdge`. Nodes represent tool
+calls, LLM calls, inputs, or sinks; edges carry label sets and channels such as
+`data` or `marker:...`. Graphs also carry `label_inheritance` byte ranges for
+output coverage/explanation.
+
+`flowwarden/provenance/store.py` implements canonical JSON serialization,
+content IDs (`sha256:...`), schema validation, DAG invariant checks, filesystem
+and in-memory backends, and a SQLite-backed store API. Visualization helpers
+live in `flowwarden/visualize.py`; CLI graph rendering supports DOT, Mermaid,
+Cytoscape JSON, and HTML for saved run logs.
+
+### Attestations and signing
+
+`flowwarden/provenance/attestation.py` defines `ProvenanceAttestation`. An
+attestation records the run id, response hash, provenance graph hash,
+label-inheritance entries, policy version, policy decisions, signer, schema, and
+signature. It can be serialized directly or emitted as a CycloneDX 1.6-style AI
+BOM with flowwarden properties.
+
+Two signing paths are present:
+
+- HMAC-SHA256 via `sign_attestation()` / `verify_attestation()` for
+  dependency-light testing and symmetric deployments.
+- Ed25519 signature chains via `flowwarden/provenance/signing.py`,
+  `sign_attestation_ed25519()`, and `verify_attestation_ed25519()`.
+
+Additional modules exist for transparency-log, release-pack, audit-pack,
+post-quantum-signing experiments, and custody workflows. Treat those as separate
+surfaces and verify the relevant module/tests before relying on them.
+
+### Adapters
+
+`flowwarden/adapters/` contains duck-typed wrappers rather than hard imports of
+third-party SDKs:
+
+- OpenAI tool schemas: `wrap_openai_tool()`, `wrap_openai_tools()`, and direct
+  `dispatch_tool_call()` support (`flowwarden/adapters/openai.py`).
+- LangChain-shaped tools: `wrap_langchain_tool()` and `wrap_langchain_tools()`
+  (`flowwarden/adapters/langchain.py`).
+- MCP-shaped clients/servers: `wrap_mcp_tool()` and `wrap_mcp_server()` over
+  `list_tools()` / `call_tool()` (`flowwarden/adapters/mcp.py`).
+- CrewAI and AutoGen tool shims (`flowwarden/adapters/crewai.py`,
+  `flowwarden/adapters/autogen.py`).
+- LLM shims for OpenAI chat completions, Anthropic Messages, Bedrock, and vLLM
+  OpenAI-compatible clients (`flowwarden/adapters/llm.py`).
+
+The wrappers route calls through an active `AgentRun`; outside an active run they
+fall through to the original callable/client.
+
+## How to use
+
+### Install from this checkout
+
+```bash
+cd /path/to/flowwarden
+python -m pip install -e .
 ```
 
-### 7. CLI
+`pyproject.toml` currently declares the package but no `[project.scripts]`
+console entry point. The reliable local CLI invocation is therefore:
 
-```
-flowwarden static ./agent_app/ --policy policy.fw --sarif report.sarif
-flowwarden trace  ./logs/run-2026-04-12.jsonl --explain "step:174:output"
-flowwarden policy lint policy.fw
-flowwarden attest ./logs/run-2026-04-12.jsonl --output attestation.json
-flowwarden verify attestation.json --policy policy.fw
-flowwarden bench  --tools 50 --depth 8       # sidechannel preservation per LLM
+```bash
+python -m flowwarden --help
 ```
 
-### 8. The "explain" view
+If your environment supplies a `flowwarden` wrapper, the same subcommands are
+available without `python -m`.
 
-For any output byte range, `flowwarden trace ... --explain
-"step:174:bytes:120-180"` prints the provenance subgraph as an ASCII
-tree with rule references back into `policy.fw` (file:line):
+The Rust workspace can be checked or built separately:
 
-```
-step:174 bytes 120-180  "...ending in 4291, expires 08/27..."
-  └─ labels: [pii, payment_card]
-  └─ from llm_call l3 (gpt-4o-2026-03, marker:fw:88 preserved)
-       └─ from tool_call t7 lookup_payment_method
-            └─ labels declared at agent_app/tools/payments.py:22
-  └─ rule fired:  forbid label(pii) flow_to sink(external)  [policy.fw:14]
-  └─ decision:    FORBID
+```bash
+cargo check --workspace
+cargo build -p fwd
 ```
 
----
+`flowwarden-proxy` builds a `fwd` binary, but its `src/main.rs` is a stub that
+prints a placeholder message; it is not a working enforcement proxy yet.
 
-## Architecture
+### CLI examples
 
-```
-                ┌─────────────────────────────────────────────┐
-   source code →│  Static Analyser                            │→ SARIF / JSON
-                │  (Python AST + @tool inspection             │
-                │   → tool-call graph → dataflow solver)      │
-                └─────────────────────────────────────────────┘
+Create a starter policy:
 
-                ┌─────────────────────────────────────────────┐
-     agent run →│  Runtime Middleware                         │
-                │   LLM shim (OpenAI/Anthropic/Bedrock/vLLM)  │
-                │   Tool shim (LangChain/CrewAI/AutoGen/MCP)  │
-                │   Label tagger + sidechannel injector       │
-                │     (markers + embedding-distance fallback) │
-                └────────────────────┬────────────────────────┘
-                                     ▼
-                ┌─────────────────────────────────────────────┐
-                │  Provenance Store                           │
-                │  per-run DAG, content-addressed,            │
-                │  byte-flow edges + label sets               │
-                └────────────────────┬────────────────────────┘
-                                     ▼
-                ┌─────────────────────────────────────────────┐
-                │  Policy Engine                              │
-                │  Datalog evaluator over provenance facts    │
-                │  decision: allow / forbid / redact          │
-                └────────────────────┬────────────────────────┘
-                                     ▼
-                ┌─────────────────────────────────────────────┐
-                │  Attestation Signer                         │
-                │  CycloneDX-AI BOM + Ed25519 (optional KMS)  │
-                └────────────────────┬────────────────────────┘
-                                     ▼
-                       CLI / SARIF / GitHub Action / API
+```bash
+python -m flowwarden init . --dry-run
+python -m flowwarden init . --force
 ```
 
-Hot path: tool return → tagger → sidechannel injection → LLM call →
-marker parse → policy eval → next tool call. Target overhead < 8 ms
-p99 on top of LLM latency.
+Run static analysis and write SARIF:
 
----
-
-## Repository layout (planned)
-
-```
-flowwarden/
-├── flowwarden/
-│   ├── labels/            # Label, Lattice, semantic-distance propagation
-│   ├── static/            # AST walker, tool-graph builder, dataflow solver
-│   ├── runtime/
-│   │   ├── llm_shim.py    # OpenAI / Anthropic / Bedrock / vLLM
-│   │   ├── tool_shim.py   # LangChain / CrewAI / AutoGen / MCP
-│   │   ├── sidechannel.py # marker-preservation logic + embedding fallback
-│   │   └── tagger.py
-│   ├── policy/
-│   │   ├── parser.py      # .fw DSL parser (Lark grammar)
-│   │   ├── evaluator.py   # Datalog evaluator (souffle-style or pure Python)
-│   │   └── lint.py
-│   ├── provenance/
-│   │   ├── graph.py       # DAG model
-│   │   ├── store.py       # content-addressed store
-│   │   └── attestation.py # CycloneDX-AI BOM emitter + signature
-│   ├── explain/           # output-byte → provenance subgraph
-│   ├── cli/
-│   └── ci/                # SARIF emitter, GitHub Action wrapper
-├── grammar/policy.lark
-├── benchmarks/
-│   ├── sidechannel-preservation/   # how reliably each LLM preserves <fw:span>
-│   └── semantic-propagation/       # cosine-θ tuning per task
-├── examples/
-│   ├── 01-pii-from-crm-to-email.md
-│   ├── 02-secret-into-llm-context.md
-│   ├── 03-cross-tenant-isolation.md
-│   ├── 04-summariser-label-propagation.md
-│   └── 05-regulator-attestation-pack.md
-├── ts/                    # TypeScript SDK
-├── tests/
-└── docs/
+```bash
+python -m flowwarden static examples --policy flowwarden/policies/starter.fw --sarif flowwarden.sarif --no-fail
 ```
 
----
+Inspect and format policies:
 
-## Performance / accuracy targets
-
-| Metric | Budget |
-| --- | --- |
-| Static pass on a 200-tool agent codebase | < 5 s wall-clock |
-| Runtime per-call overhead on top of the LLM call | < 8 ms p99 |
-| Sidechannel marker-preservation rate (GPT-4-class, Claude-3-class, Llama-70B-class) | ≥ 99.5% over 1k operations per LLM |
-| Embedding-fallback label-recall at θ=0.78 on the included benchmark | ≥ 92% |
-| Attestation size as fraction of agent-response bytes | < 4% |
-| Policy evaluator throughput on a 100-node provenance graph | < 1 ms p99 |
-| `flowwarden verify` on a single attestation (no graph fetch) | < 50 ms |
-
-Benchmarks live under `benchmarks/` and are re-run on every release;
-regressions block the release.
-
----
-
-## Milestones
-
-| Milestone | What works end-to-end |
-| --- | --- |
-| **m0 — scaffolding** | repo layout, CI, label model, `Lattice`, Lark grammar for the policy DSL, parser stub |
-| **m1 — static analyser** | AST walker for OpenAI-tool / LangChain-tool decorators, tool-call graph builder, JSON + SARIF output |
-| **m2 — runtime middleware** | LLM shim (OpenAI, Anthropic) + tool shim (LangChain, MCP) + marker-based sidechannel + tagger |
-| **m3 — provenance** | content-addressed provenance graph store + `flowwarden trace ... --explain` CLI |
-| **m4 — policy engine** | Datalog evaluator + 20-rule starter ruleset + `flowwarden policy lint` |
-| **m5 — semantic propagation** | embedding-fallback label propagation + `benchmarks/sidechannel-preservation/` + `benchmarks/semantic-propagation/` |
-| **m6 — attestation** | CycloneDX-AI emitter + `flowwarden attest` + `flowwarden verify` + Ed25519 signature chain |
-| **m7 — CI integrations** | SARIF emitter polished, GitHub Action wrapper, GitLab CI template |
-| **m8 — hosted team tier** | cross-run policy regression dashboard + multi-tenant attestation registry |
-
-v1.0 = m0 through m6.
-
----
-
-## Synergy with the wider stack
-
-toolwarden and flowwarden are deliberately complementary:
-**toolwarden** enforces *per-call* policy ("can this call happen,
-given principal/action/resource?"); **flowwarden** enforces
-*cross-call* dataflow policy ("regardless of what calls happen, can
-this byte ever reach this sink?"). Their decision receipts and
-provenance attestations are designed to be cross-referenced by run-id.
-
-[stepback](../stepback/)'s recorded traces are a primary input to
-flowwarden's runtime trace mode (`flowwarden trace ./logs/...jsonl`):
-stepback gives flowwarden a deterministic replay; flowwarden adds
-labels and policy decisions to that replay.
-[ragdoctor](../ragdoctor/) consumes flowwarden's provenance graphs as
-a regression signal — e.g. "trace coverage of labelled spans dropped
-by 12% this week, investigate which retriever change caused the LLM
-to stop preserving `<fw:span>` markers."
-
----
-
-## Use cases
-
-Each example below ships under `examples/` with a runnable agent, a
-`policy.fw`, the captured provenance graph, and the resulting
-attestation.
-
-### 1. PII leaked from CRM to outbound email
-
-`forbid label(pii) flow_to tool(send_email).`
-
-```
-FlowViolation: rule [policy.fw:1] forbid label(pii) flow_to tool(send_email)
-  source:   tool_call lookup_customer (labels: pii)
-  via:      llm_call gpt-4o-2026-03 (marker fw:42 preserved)
-  sink:     tool_call send_email (arg: body)
-  decision: FORBID
+```bash
+python -m flowwarden policy lint flowwarden/policies/starter.fw
+python -m flowwarden policy presets --framework all
+python -m flowwarden policy show LLM01
+python -m flowwarden policy format policy.fw --check
 ```
 
-### 2. Customer-tenant isolation in a multi-tenant agent
+Work with run logs and graphs produced by the runtime:
 
-`forbid label(tenant=A) flow_to tool(*) where tool.tenant != "A".`
-
-A query labelled `tenant=acme` reached a `vector_search` whose
-`tool.tenant == "globex"`. flowwarden blocks the call and emits the
-cross-tenant edge in the provenance graph.
-
-### 3. Authority escalation: read tool feeds into write tool
-
-`require authority_check before tool(write_*) when tool(read_*) preceded.`
-
-`read_user_profile` (scope `read:profile`) followed by
-`write_billing_address` (scope `write:billing`) within the same agent
-turn with no human-approval check — flowwarden raises before write.
-
-### 4. LLM rewrite preserves PII labels through a summariser
-
-`allow label(pii) flow_to tool(summariser) if propagate(label=pii) to_output.`
-
-Markers `fw:42`, `fw:43` survive the rewrite intact; the resulting
-summary inherits the `pii` label; downstream `send_email` is correctly
-blocked by rule 1.
-
-### 5. Regulator demands per-output provenance for every Q1 2026 response
-
-```
-flowwarden attest ./logs/2026-Q1/*.jsonl --output attestations/
-flowwarden verify attestations/*.json --policy policy.fw@v1.4.2
+```bash
+python -m flowwarden trace show run.jsonl --summary
+python -m flowwarden trace show run.jsonl --explain 'step:3:bytes:0-40'
+python -m flowwarden graph run.jsonl --format dot --output graph.dot
+python -m flowwarden redactions run.jsonl --json
 ```
 
-Verification runs without access to the agent code, the LLM call
-records, or the tool implementations.
+Create and verify attestations:
 
----
+```bash
+export FLOWWARDEN_SIGNING_KEY='dev-secret'
+python -m flowwarden attest run.jsonl --output attestation.json
+python -m flowwarden verify attestation.json
+
+python -m flowwarden keygen --output signer.json
+python -m flowwarden attest run.jsonl --algo ed25519 --key signer.json --output attestation.ed25519.json
+python -m flowwarden verify attestation.ed25519.json --algo ed25519
+```
+
+Run benchmark/diagnostic commands that are present in `flowwarden/cli.py`:
+
+```bash
+python -m flowwarden bench --tools 20 --depth 4 --seed 0
+python -m flowwarden bench-semantic --cases
+python -m flowwarden bench-overhead --iters 2000
+python -m flowwarden doctor --output json
+```
+
+### Python API example
+
+This is the same style used by `examples/01-pii-from-crm-to-email.py`:
+
+```python
+from flowwarden import FlowViolation, Label, install, tool
+from flowwarden.tools import clear_registry
+
+clear_registry()
+PII = Label("pii", level="confidential")
+POLICY = "forbid label(pii) flow_to tool(send_email).\n"
+
+@tool(returns=PII)
+def lookup_customer(customer_id: str) -> str:
+    return f"Customer {customer_id}: ssn 123-45-6789"
+
+@tool(accepts={"to": "external", "body": "external"})
+def send_email(to: str, body: str) -> None:
+    return None
+
+try:
+    with install(POLICY) as run:
+        record = lookup_customer("c-42")
+        rewritten = run.llm_call(f"Draft an email body using: {record}")
+        send_email(to="audit@example.com", body=rewritten)
+except FlowViolation as exc:
+    print(exc)
+```
+
+### Adapter examples
+
+The repository includes runnable examples for the implemented adapters:
+
+```bash
+PYTHONPATH=. python examples/01-pii-from-crm-to-email.py
+PYTHONPATH=. python examples/06-langchain-pii-guard.py
+PYTHONPATH=. python examples/07-mcp-server-guard.py
+PYTHONPATH=. python examples/08-crewai-pii-guard.py
+PYTHONPATH=. python examples/09-autogen-pii-guard.py
+```
+
+Each example uses offline stubs/duck-typed objects rather than requiring the
+upstream SDK at import time.
+
+### Test suite
+
+```bash
+python -m pytest -q
+python -m pytest --collect-only -q
+make test
+make check
+```
+
+The tree contains many focused tests under `tests/`, including labels, policy,
+static analysis, runtime, sidechannel, adapters, provenance, attestations, CLI,
+CI, and conformance-oriented fixtures. Some pytest helper plugins are exposed at
+the repository root (`_flowwarden_no_network_plugin.py` and
+`_flowwarden_quarantine_plugin.py`) as forwarding shims to `tests/`.
+
+### GitHub Action
+
+`action.yml` is a composite action. It installs Python, runs `pip install` on
+the checked-out action source, then executes `flowwarden ci scan` and uploads
+SARIF/artifacts. A local-repository usage looks like this:
+
+```yaml
+name: flowwarden
+on: [pull_request]
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          path: .
+          policy: flowwarden/policies/starter.fw
+          sarif-output: flowwarden.sarif
+          min-level: warning
+          fail-on-new: true
+```
+
+Note: the action currently invokes `flowwarden` as a console command, while the
+read `pyproject.toml` does not declare a console script. If no wrapper is present
+in the installed environment, the action needs a packaging fix or a wrapper that
+delegates to `python -m flowwarden`.
+
+## Status / scope
+
+The implemented, public surface is primarily the Python package in `flowwarden/`:
+labels, tool annotations, static analysis, runtime `AgentRun`, marker
+sidechannel, policy parser/evaluator, provenance graph/store, attestations,
+adapters, examples, tests, and CLI module.
+
+The Rust workspace under `flowwarden-core/` is partial. `fw_labels`,
+`fw_markers`, and `fw_policy` contain small native implementations and tests are
+present, but they are not a full replacement for the Python runtime/policy
+surface. `fw_attest` is a placeholder struct, `fw_ffi` re-exports core types,
+`fw_pyo3` exposes bindings for the skeleton core, and `fw_wasm` exposes a small
+policy-evaluation function.
+
+`flowwarden-proxy/` is not a working multi-language enforcement proxy. Its `fwd`
+binary is declared in Cargo and currently prints a stub message. The `_agentless`,
+`_audit`, `_comet_sigma_loop`, `_critic`, `_moa`, `_r2e`, `_textgrad`, and
+`internal/` trees are not documented here as end-user product surface; treat them
+as internal/scaffolding unless a specific module says otherwise.
+
+The DSL and adapters are useful today, but they are not a guarantee of complete
+coverage for every framework feature. For example, streaming support and SDK
+coverage vary by adapter, and model-specific marker-preservation/embedding-recall
+numbers should be taken from the benchmark artifacts you run, not inferred from
+this README.
 
 ## License
 
-TBD — library + CLI Apache-2.0; hosted team-tier (cross-run policy
-regression dashboard, multi-tenant attestation registry) and
-regulator-tier (long-term attestation custody, transparency-log
-anchoring) are commercial.
-
----
-
-## Status of this README
-
-This README is a *specification*, not a record of implementation.
-Every section above describes the intended v0.1–v1.0 surface. Actual
-build status will land in `MILESTONES.md` once code starts shipping.
+Apache-2.0. See `LICENSE`.

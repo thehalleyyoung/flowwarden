@@ -1,0 +1,123 @@
+{
+  "edges": [
+    {
+      "channel": "data",
+      "from": "n0",
+      "labels": [],
+      "to": "n1"
+    },
+    {
+      "byte_range": [
+        0,
+        42
+      ],
+      "channel": "data",
+      "from": "n1",
+      "labels": [
+        "pii"
+      ],
+      "to": "n2"
+    },
+    {
+      "byte_range": [
+        0,
+        80
+      ],
+      "channel": "data",
+      "from": "n2",
+      "labels": [
+        "pii"
+      ],
+      "to": "n3"
+    }
+  ],
+  "label_inheritance": [
+    {
+      "channel": "data",
+      "labels": [
+        "pii"
+      ],
+      "node_id": "n2",
+      "output_bytes": [
+        0,
+        80
+      ],
+      "source_node_id": "n1"
+    }
+  ],
+  "nodes": [
+    {
+      "byte_range": null,
+      "id": "n0",
+      "kind": "input",
+      "labels_in": [],
+      "labels_out": [],
+      "markers_in": [],
+      "markers_out": [],
+      "metadata": {},
+      "name": "user_request",
+      "policy_decision": null
+    },
+    {
+      "byte_range": [
+        0,
+        42
+      ],
+      "id": "n1",
+      "kind": "tool_call",
+      "labels_in": [],
+      "labels_out": [
+        "pii"
+      ],
+      "markers_in": [],
+      "markers_out": [
+        "span-1"
+      ],
+      "metadata": {
+        "policy_decision": "ALLOW"
+      },
+      "name": "fetch_user_record",
+      "policy_decision": null
+    },
+    {
+      "byte_range": [
+        0,
+        80
+      ],
+      "id": "n2",
+      "kind": "llm_call",
+      "labels_in": [
+        "pii"
+      ],
+      "labels_out": [
+        "pii"
+      ],
+      "markers_in": [
+        "span-1"
+      ],
+      "markers_out": [
+        "span-1"
+      ],
+      "metadata": {},
+      "name": "gpt-4o",
+      "policy_decision": null
+    },
+    {
+      "byte_range": null,
+      "id": "n3",
+      "kind": "sink",
+      "labels_in": [
+        "pii"
+      ],
+      "labels_out": [],
+      "markers_in": [],
+      "markers_out": [],
+      "metadata": {},
+      "name": "send_email",
+      "policy_decision": null
+    }
+  ],
+  "object_type": "flowwarden.provenance.graph",
+  "run_id": "golden-run-001",
+  "schema_version": "1.0"
+}

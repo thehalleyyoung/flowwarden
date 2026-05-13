@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/sla.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.95, 0.995, 100.0, '## Metrics Summary', '%', '%Y-%m', '%Y-%m-%dT%H:%M:%SZ', 'DEFAULT_TARGETS', 'SLAReport', 'SLAResult', 'SLATarget', 'actual', 'compliance_pct', 'critical', 'description', 'direction', 'evaluate_sla', 'ge', 'generated_at', 'label_coverage', 'le', 'marker_preservation', 'met', 'metric', 'metrics_summary', 'ms', 'n_llm_calls', 'n_redactions', 'n_runs', 'n_tool_calls', 'n_violations', 'name', 'ok', 'period', 'policy_version', 'results', 's', 'severity', 'status', 'targets_met', 'targets_total', 'threshold', 'to_json', 'to_markdown', 'unit', 'violation_rate', 'violations/call', 'warning', '≤', '≥', '⚪', '✅ met', '🔴', '🟡', '🟢']

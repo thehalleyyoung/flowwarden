@@ -1,0 +1,29 @@
+From HEAD Mon Sep 17 00:00:00 2001
+From: Hypothesis 6.148.7 <no-reply@hypothesis.works>
+Date: Wed, 13 May 2026 03:41:28
+Subject: [PATCH] Hypothesis: add explicit examples
+
+---
+--- ./tests/test_labels_hypothesis.py
++++ ./tests/test_labels_hypothesis.py
+@@ -443,6 +443,10 @@
+ 
+ @_SETTINGS
+ @given(labels(), labels())
++@example(
++    label_a=Label(name="a", level="confidential", role=None, attrs=()),
++    label_b=Label(name="a", level="confidential", role=None, attrs=()),
++).via("discovered failure")
+ def test_lattice_meet_of_two_labels_gives_min_level(
+     label_a: Label, label_b: Label
+ ) -> None:
+--- ./tests/test_sidechannel_fuzz.py
++++ ./tests/test_sidechannel_fuzz.py
+@@ -216,6 +216,7 @@
+ 
+ @_FUZZ_SETTINGS
+ @given(payload=_payload_strategy())
++@example(payload="</fw:span<fw:span>>").via("discovered failure")
+ def test_strip_markers_never_crashes_and_is_idempotent(payload: str) -> None:
+     once = strip_markers(payload)
+     twice = strip_markers(once)

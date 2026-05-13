@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/labels.py
+# hypothesis_version: 6.148.7
+
+['*', ',', ', ', ':', '=', 'Label', 'Label | str', 'LabelSet', 'LabelSet({', '[', ']', 'attrs', 'confidential', 'internal', 'invalid JSON', 'level', 'name', 'public', 'restricted', 'role', 'secret', 'tenant', '})']

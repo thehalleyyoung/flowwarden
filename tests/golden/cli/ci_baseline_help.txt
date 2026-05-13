@@ -1,0 +1,12 @@
+usage: flowwarden ci baseline [-h] --sarif SARIF [--output OUTPUT] [--prune]
+                              [--older-than DAYS]
+
+options:
+  -h, --help         show this help message and exit
+  --sarif SARIF      path to SARIF file (or existing baseline JSON when using
+                     --prune)
+  --output OUTPUT    write result to this path (default: stdout)
+  --prune            remove entries older than --older-than days from an
+                     existing baseline
+  --older-than DAYS  number of days; entries with first_seen older than this
+                     are removed (requires --prune)

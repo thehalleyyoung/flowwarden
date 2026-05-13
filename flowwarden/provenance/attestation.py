@@ -8,10 +8,13 @@ caller's perspective.
 """
 from __future__ import annotations
 
+import datetime
 import hashlib
 import hmac
 import json
-from dataclasses import dataclass, field, asdict
+import pathlib
+import uuid
+from dataclasses import dataclass, field
 from typing import Any
 
 from .graph import ProvenanceGraph
@@ -20,6 +23,28 @@ from .signing import SignerKey
 
 
 _SCHEMA = "cyclonedx-ai/1.0-flowwarden"
+_FW_BOM_NAMESPACE = "flowwarden:"
+
+# Stable UUID namespace for deterministic serialNumber derivation.
+_FW_UUID_NS = uuid.UUID("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
+
+_SCHEMA_PATH = pathlib.Path(__file__).parent / "schemas" / "cyclonedx-1.6-ai.schema.json"
+
+
+def _load_cyclonedx_schema() -> dict[str, Any]:
+    """Load the bundled CycloneDX 1.6-AI JSON Schema (offline)."""
+    return json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+def validate_cyclonedx_bom(bom: dict[str, Any]) -> None:
+    """Validate *bom* against the bundled CycloneDX 1.6-AI schema.
+
+    Raises ``jsonschema.ValidationError`` on any schema violation.
+    """
+    import jsonschema  # dev extra — always present in CI
+
+    schema = _load_cyclonedx_schema()
+    jsonschema.validate(instance=bom, schema=schema)
 
 
 @dataclass
@@ -34,6 +59,8 @@ class ProvenanceAttestation:
     sig: str = ""
     schema: str = _SCHEMA
     signature_chain: list[dict[str, Any]] = field(default_factory=list)
+    sidechannel_calibration: dict[str, Any] = field(default_factory=dict)
+    hybrid_signatures: list[dict[str, Any]] = field(default_factory=list)
 
     def body(self) -> dict[str, Any]:
         return {
@@ -51,6 +78,8 @@ class ProvenanceAttestation:
         out: dict[str, Any] = {**self.body(), "sig": self.sig}
         if self.signature_chain:
             out["signature_chain"] = list(self.signature_chain)
+        if self.hybrid_signatures:
+            out["hybrid_signatures"] = list(self.hybrid_signatures)
         return out
 
     # ------------------------------------------------------------------
@@ -79,6 +108,79 @@ class ProvenanceAttestation:
     def chain_signers(self) -> list[str]:
         return _signing.signers_of(self.signature_chain)
 
+    # ------------------------------------------------------------------
+    # CycloneDX 1.6 BOM emitter
+    # ------------------------------------------------------------------
+
+    def to_cyclonedx_bom(
+        self,
+        *,
+        timestamp: str | None = None,
+        fw_version: str = "0.0.0",
+    ) -> dict[str, Any]:
+        """Emit a CycloneDX 1.6-AI BOM representing this attestation.
+
+        *timestamp* (ISO 8601 string) defaults to UTC now.
+        *fw_version* is the flowwarden tool version embedded in ``metadata.tools``.
+        """
+        if timestamp is None:
+            timestamp = datetime.datetime.now(datetime.timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            )
+
+        # Deterministic serialNumber derived from run_id via UUID v5.
+        serial_uuid = uuid.uuid5(_FW_UUID_NS, f"flowwarden:run:{self.run_id}")
+        serial_number = f"urn:uuid:{serial_uuid}"
+
+        # Build per-component properties (only non-empty values).
+        props: list[dict[str, str]] = [
+            {"name": f"{_FW_BOM_NAMESPACE}run_id", "value": self.run_id},
+            {"name": f"{_FW_BOM_NAMESPACE}response_hash", "value": self.response_hash},
+            {"name": f"{_FW_BOM_NAMESPACE}provenance_graph_hash", "value": self.provenance_graph_hash},
+            {"name": f"{_FW_BOM_NAMESPACE}signer", "value": self.signer},
+            {"name": f"{_FW_BOM_NAMESPACE}schema", "value": self.schema},
+        ]
+        if self.policy_decisions:
+            props.append({
+                "name": f"{_FW_BOM_NAMESPACE}policy_decisions",
+                "value": json.dumps(self.policy_decisions, separators=(",", ":")),
+            })
+        if self.sidechannel_calibration:
+            props.append({
+                "name": f"{_FW_BOM_NAMESPACE}sidechannel_calibration",
+                "value": json.dumps(self.sidechannel_calibration, separators=(",", ":")),
+            })
+
+        component: dict[str, Any] = {
+            "type": "machine-learning-model",
+            "bom-ref": f"run-{self.run_id}",
+            "name": f"flowwarden-run-{self.run_id}",
+            "properties": props,
+        }
+
+        bom: dict[str, Any] = {
+            "bomFormat": "CycloneDX",
+            "specVersion": "1.6",
+            "version": 1,
+            "serialNumber": serial_number,
+            "metadata": {
+                "timestamp": timestamp,
+                "tools": [
+                    {
+                        "vendor": "flowwarden",
+                        "name": "flowwarden",
+                        "version": fw_version,
+                    }
+                ],
+                "component": {
+                    "type": "machine-learning-model",
+                    "name": "flowwarden-agent",
+                },
+            },
+            "components": [component],
+        }
+        return bom
+
     @classmethod
     def from_run(
         cls,
@@ -87,6 +189,7 @@ class ProvenanceAttestation:
         policy_version: str,
         policy_decisions: list[dict[str, Any]],
         signer: str = "did:key:flowwarden-test",
+        sidechannel_calibration: dict[str, Any] | None = None,
     ) -> "ProvenanceAttestation":
         return cls(
             run_id=graph.run_id,
@@ -96,6 +199,7 @@ class ProvenanceAttestation:
             policy_version=policy_version,
             policy_decisions=policy_decisions,
             signer=signer,
+            sidechannel_calibration=dict(sidechannel_calibration) if sidechannel_calibration else {},
         )
 
 
@@ -129,6 +233,7 @@ def attestation_from_json(body: dict[str, Any]) -> ProvenanceAttestation:
         sig=body.get("sig", ""),
         schema=body.get("schema", _SCHEMA),
         signature_chain=list(body.get("signature_chain", [])),
+        hybrid_signatures=list(body.get("hybrid_signatures", [])),
     )
 
 

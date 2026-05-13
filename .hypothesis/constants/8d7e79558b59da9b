@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/integrations/stepback.py
+# hypothesis_version: 6.148.7
+
+[b'stepback/.sb', 0.0, '.sb', ':', 'StepbackAgentRun', 'byte_range', 'decision', 'error', 'event', 'fired', 'fw_decision', 'fw_fired', 'fw_labels_in', 'fw_labels_out', 'fw_node_id', 'fw_policy_decision', 'fw_rule', 'fw_rule_line', 'graph_hash', 'inputs', 'kind', 'labels_in', 'labels_out', 'llm_call', 'model', 'name', 'node_id', 'ok', 'outputs', 'policy_check', 'policy_decision', 'policy_version', 'response_preview', 'response_text', 'result_preview', 'router', 'rule', 'rule_line', 'run_end', 'run_id', 'run_start', 'started', 'status', 'step', 'step_id', 'step_kind', 'str | Policy', 'stub', 'tool_call', 'ts']

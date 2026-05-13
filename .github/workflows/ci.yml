@@ -1,0 +1,292 @@
+name: ci
+
+# Step 7 (100_STEPS.md): lint + type-check + test matrix covering
+# Python 3.10/3.11/3.12/3.13 on Ubuntu, macOS, and Windows, gating
+# the four py-version classifiers on real green runs.
+#
+# Fast gating jobs (run on every push / PR):
+#   smoke      — import + collect on all 4 py-versions × all 3 OSes
+#   lint       — ruff check
+#   typecheck  — mypy on the flowwarden package
+#   test       — full suite on py3.10 / Ubuntu
+#
+# Heavier checks (soak, fuzz, benchmarks) live in nightly-extended.yml
+# and never gate PRs.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── version drift-guard ──────────────────────────────────────────────
+  version-check:
+    name: version drift-guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check version sync
+        run: python scripts/sync_version.py --check
+
+  # ── lint ─────────────────────────────────────────────────────────────
+  lint:
+    name: lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install ruff
+        run: pip install "ruff>=0.4"
+      - name: ruff check
+        run: ruff check flowwarden/
+
+  # ── type-check ───────────────────────────────────────────────────────
+  typecheck:
+    name: typecheck (mypy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install mypy + package
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install "mypy>=1.10"
+      - name: mypy
+        run: mypy flowwarden/ --ignore-missing-imports
+
+  # ── smoke matrix ─────────────────────────────────────────────────────
+  smoke:
+    name: smoke · py${{ matrix.python-version }} · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install (editable + minimal test deps)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pytest
+      - name: Smoke test
+        run: pytest -q tests/test_smoke.py
+
+  # ── full test suite ───────────────────────────────────────────────────
+  test:
+    name: test · py${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    needs: smoke
+    strategy:
+      fail-fast: false
+      matrix:
+        # Full suite on all four supported interpreters to catch any
+        # accidental per-version API regressions.
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pytest pytest-cov hypothesis pyyaml
+      - name: Pytest
+        run: pytest -q --tb=short
+
+  souffle-diff:
+    # Step 55 of 100_STEPS.md: differential evaluator
+    # (pure-python vs souffle if available) wired as a CI cross-check.
+    # The Python evaluator is the reference; the Souffle Datalog program
+    # in flowwarden/experimental/souffle_backend.py encodes the same
+    # deny-overrides, first-match-wins semantics and must agree on every
+    # fixture (hand-written + Hypothesis-generated).
+    name: souffle differential · skeleton policy
+    runs-on: ubuntu-latest
+    needs: smoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install souffle
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y souffle
+          souffle --version
+      - name: Install flowwarden + test deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pytest hypothesis
+      - name: Run §55 differential
+        run: |
+          # Sanity-check that souffle was actually picked up so the
+          # tests don't silently skip in CI.
+          python -c "from flowwarden.experimental.souffle_backend import souffle_available; assert souffle_available(), 'souffle binary missing'"
+          pytest -q tests/test_policy_souffle_differential.py
+
+  coverage-critical:
+    # Step 29 of 100_STEPS.md: tiered coverage floors.
+    # Tier 1 — critical modules ≥ 90% per file:
+    #   flowwarden/labels.py, flowwarden/policy.py,
+    #   flowwarden/sidechannel.py, flowwarden/provenance/store.py
+    # Tier 2 — remaining flowwarden modules: aggregate ≥ 80%.
+    # Enforced by scripts/check_coverage_gate.py.
+    name: coverage · tiered 90%/80% gate
+    runs-on: ubuntu-latest
+    needs: smoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pytest pytest-cov hypothesis pyyaml
+      - name: Measure coverage on all flowwarden modules
+        run: |
+          pytest -q \
+            --cov=flowwarden \
+            --cov-report=term-missing \
+            --cov-report=json
+      - name: Enforce tiered floors (90% critical / 80% overall)
+        run: |
+          python scripts/check_coverage_gate.py
+
+  # ── public-api-snapshot check ─────────────────────────────────────────
+  public-api-snapshot:
+    # Step 13 of 100_STEPS.md: fail CI whenever a stable symbol is
+    # accidentally removed or renamed.  New additions are always
+    # backward-compatible and never block the build.
+    # Regenerate the snapshot intentionally with:
+    #   python3 scripts/regen_public_api_snapshot.py
+    name: public-api snapshot · drift check
+    runs-on: ubuntu-latest
+    needs: smoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - name: Check for breaking stable-API drift
+        run: python3 scripts/regen_public_api_snapshot.py --check
+
+  # ── quarantine drain job (step 23) ───────────────────────────────────
+  quarantine-drain:
+    # Step 23 of 100_STEPS.md: run only the tests listed in
+    # tests/QUARANTINE.toml (the ones deselected from the default suite).
+    # This job must succeed; if any quarantined test passes unexpectedly
+    # (--run-quarantined runs an empty or all-passing manifest) CI is green.
+    # The job exists to provide a dedicated drain mechanism: as quarantined
+    # tests are fixed, they are removed from QUARANTINE.toml here first.
+    name: quarantine drain · py3.12
+    runs-on: ubuntu-latest
+    needs: smoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pytest pytest-timeout
+      - name: Run quarantined tests
+        run: pytest -q --run-quarantined --tb=short
+
+  # ── verify offline-path latency gate (step 93) ──────────────────────
+  verify-latency-gate:
+    # Step 93 of 100_STEPS.md: ``flowwarden verify`` offline-path must
+    # complete in < 50 ms p99 (README target).  Runs the CI test suite
+    # in tests/test_verify_offline_latency.py which measures live
+    # HMAC-SHA256 and Ed25519 chain verification times and asserts both
+    # are within the budget.  Also asserts that benchmarks/verify/last.csv
+    # is present and its recorded p99 values are within budget.
+    name: verify offline latency < 50 ms · py3.12
+    runs-on: ubuntu-latest
+    needs: smoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pytest pytest-timeout
+      - name: Run verify latency tests
+        run: pytest -q --tb=short tests/test_verify_offline_latency.py
+
+  # ── CycloneDX-AI BOM validation (step 91) ────────────────────────────
+  validate-cyclonedx-bom:
+    # Step 91 of 100_STEPS.md: verify that to_cyclonedx_bom() produces a
+    # schema-valid CycloneDX 1.6 BOM (AI profile) for every run.  This job
+    # also gates on the negative tests (wrong bomFormat / specVersion / etc.)
+    # to ensure the bundled schema is actually strict enough.
+    name: validate CycloneDX-AI BOM · py3.12
+    runs-on: ubuntu-latest
+    needs: smoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install (with jsonschema)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          pip install pytest jsonschema
+      - name: Run BOM emitter tests
+        run: pytest -q --tb=short tests/test_cyclonedx_bom_emitter.py

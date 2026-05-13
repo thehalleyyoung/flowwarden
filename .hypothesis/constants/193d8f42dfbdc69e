@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/ci/workflow_summary.py
+# hypothesis_version: 6.148.7
+
+['--baseline', '--new-only', '--output', '--sarif', 'GITHUB_STEP_SUMMARY', '__main__', 'a', 'absent', 'baselineState', 'new', 'store_true', 'total', 'unchanged', 'utf-8']

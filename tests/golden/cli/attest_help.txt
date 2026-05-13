@@ -1,0 +1,22 @@
+usage: flowwarden attest [-h] [--batch BATCH] [--policy POLICY]
+                         [--secret-env SECRET_ENV] [--output OUTPUT]
+                         [--algo {hmac,ed25519}] [--key KEY]
+                         [--seed-env SEED_ENV]
+                         [runlog]
+
+positional arguments:
+  runlog
+
+options:
+  -h, --help            show this help message and exit
+  --batch BATCH
+  --policy POLICY
+  --secret-env SECRET_ENV
+  --output OUTPUT
+  --algo {hmac,ed25519}
+                        signature algorithm (default hmac; ed25519 emits a
+                        chain)
+  --key KEY             path to an Ed25519 keyfile (created with `flowwarden
+                        keygen`)
+  --seed-env SEED_ENV   env var holding hex-encoded 32-byte Ed25519 seed
+                        (fallback if --key omitted)

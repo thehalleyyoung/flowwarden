@@ -1,0 +1,12 @@
+usage: flowwarden doctor [-h] [--json] [--output {text,json}] [--key KEYFILE]
+
+environment and capability diagnostic
+
+options:
+  -h, --help            show this help message and exit
+  --json                emit JSON report (deprecated alias; prefer --output
+                        json)
+  --output {text,json}  output format: text (default) or json for machine-
+                        readable report
+  --key KEYFILE         path to a keyfile to check for expiry (created_at >
+                        365 days triggers a warning)

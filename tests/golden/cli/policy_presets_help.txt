@@ -1,0 +1,14 @@
+usage: flowwarden policy presets [-h] [--json] [--framework FRAMEWORK]
+                                 [--tags TAG[,TAG…]] [--output PATH]
+
+options:
+  -h, --help            show this help message and exit
+  --json                emit machine-readable JSON instead of text
+  --framework FRAMEWORK
+                        restrict listing to one framework (OWASP_LLM_TOP10,
+                        HIPAA, SOC2, ISO_27001, GDPR, PCI_DSS, EU_AI_ACT,
+                        NIST_AI_RMF) or 'all' for every framework
+  --tags TAG[,TAG…]     comma-separated tag filter; only show presets matching
+                        ALL given tags
+  --output PATH         write the selected preset source to this file instead
+                        of stdout

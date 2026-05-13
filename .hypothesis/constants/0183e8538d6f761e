@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/runtime/__init__.py
+# hypothesis_version: 6.148.7
+
+[160, ',', '...', '.l1.jsonl', '<input>', '<llm_input>', '<temporal>', 'ALLOW', 'AgentRun', 'AgentRun | None', 'FORBID', 'Path', 'REDACT', 'REQUIRE_FAIL', 'REQUIRE_OK', '__attrs__', 'agent_event', 'bytes_removed', 'data', 'decision', 'decisions', 'event', 'fired', 'graph', 'kind', 'l', 'label', 'labels', 'llm', 'llm_call', 'marker:', 'metadata', 'model', 'name', 'node_id', 'occurrences', 'output_bytes', 'policy.fw@v0', 'redacted_spans', 'redaction', 'replacement', 'rule', 'rule_line', 'rule_lines', 'rules', 'run_end', 'run_id', 'run_start', 'sink_kind', 'sink_name', 'stub', 't', 'temporal', 'tool', 'tool_call', 'via', 'violation', 'write_runlog']

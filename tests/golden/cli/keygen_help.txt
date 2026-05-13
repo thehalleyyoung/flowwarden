@@ -1,0 +1,19 @@
+usage: flowwarden keygen [-h] [--output OUTPUT] [--seed-hex SEED_HEX]
+                         [--algorithm ALG] [--export-public PATH]
+                         [--rotate OLD_KEYFILE NEW_KEYFILE]
+                         [--registry REGISTRY]
+
+options:
+  -h, --help            show this help message and exit
+  --output OUTPUT       path to write the JSON keyfile
+  --seed-hex SEED_HEX   optional fixed 32-byte hex seed (deterministic;
+                        otherwise random)
+  --algorithm, --alg ALG
+                        key algorithm: ed25519 (default) or ml-dsa / ml-dsa-44
+  --export-public PATH  also write a public-only JSON file (no seed_hex) to
+                        PATH
+  --rotate OLD_KEYFILE NEW_KEYFILE
+                        append a signed rotation record: --rotate OLD.json
+                        NEW.json --registry REG.json
+  --registry REGISTRY   path to the key-rotation registry JSON file (used with
+                        --rotate)

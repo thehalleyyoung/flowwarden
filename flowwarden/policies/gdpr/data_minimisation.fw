@@ -1,0 +1,17 @@
+# GDPR Article 5(1)(c) — Data Minimisation
+#
+# Only data that is adequate, relevant, and limited to what is necessary
+# in relation to the purposes for which it is processed may flow to
+# processing tools. Labels carrying `excess_data` mark fields beyond
+# the stated processing purpose.
+
+forbid label(excess_data) flow_to tool(profile_build).
+forbid label(excess_data) flow_to tool(ad_targeting).
+forbid label(excess_data) flow_to tool(automated_decision).
+forbid label(excess_data) flow_to tool(send_email).
+forbid label(excess_data) flow_to tool(http_post).
+forbid label(excess_data) flow_to sink(external).
+
+# Data flagged as beyond the minimal necessary set must not enter
+# any LLM inference call.
+forbid label(excess_data) flow_to llm_call(*).

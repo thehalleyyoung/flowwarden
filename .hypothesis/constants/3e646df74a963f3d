@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/core_bindings.py
+# hypothesis_version: 6.148.7
+
+[0.0, 1e-12, 1.0, '.', '1.0.0', '__spec_version__', 'axis', 'chunk_quality', 'confidence', 'context_fit', 'core_spec_version', 'cost', 'cost_usd', 'embedding_collapse', 'ev_ci', 'expected_value', 'hi', 'injection_resistance', 'items', 'latency_ms', 'level', 'leverage', 'lo', 'multimodal_grounding', 'notes', 'precision', 'recall', 'results', 'retriever_recall', 'score', 'score_ci_95', 'spec_version', 'temporal_consistency', 'unattributable', 'using_rust_engine', 'utf-8']

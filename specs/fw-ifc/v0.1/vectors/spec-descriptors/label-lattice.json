@@ -1,0 +1,34 @@
+{
+  "expected": {
+    "canonical": {
+      "bottom": [],
+      "default_level": "internal",
+      "join_kind": "union",
+      "kind": "fw-ifc/label-lattice",
+      "label_attr_separator": ",",
+      "label_wildcard": "*",
+      "levels": [
+        "public",
+        "internal",
+        "confidential",
+        "restricted",
+        "secret"
+      ],
+      "meet_kind": "intersection",
+      "schema": "fw-ifc/label-lattice/fw-ifc-v0.1-draft",
+      "schema_url": "https://flowwarden.dev/specs/fw-ifc/v0.1/label-lattice.md",
+      "spec_version": "fw-ifc-v0.1-draft"
+    },
+    "canonical_json": "{\"bottom\":[],\"default_level\":\"internal\",\"join_kind\":\"union\",\"kind\":\"fw-ifc/label-lattice\",\"label_attr_separator\":\",\",\"label_wildcard\":\"*\",\"levels\":[\"public\",\"internal\",\"confidential\",\"restricted\",\"secret\"],\"meet_kind\":\"intersection\",\"schema\":\"fw-ifc/label-lattice/fw-ifc-v0.1-draft\",\"schema_url\":\"https://flowwarden.dev/specs/fw-ifc/v0.1/label-lattice.md\",\"spec_version\":\"fw-ifc-v0.1-draft\"}",
+    "digest_sha256": "f31df52f390fefc1d9aed47c56dc388a62fb5ea427494e5ec2ba75f1d17da83d"
+  },
+  "inputs": {
+    "python_class": "LabelLatticeSpec"
+  },
+  "meta": {
+    "description": "Canonical encoding of the fw-ifc/label-lattice descriptor.",
+    "kind": "spec-descriptors",
+    "name": "label-lattice",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

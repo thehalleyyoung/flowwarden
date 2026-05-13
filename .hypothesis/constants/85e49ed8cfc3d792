@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/examples/02-secret-into-llm-context.py
+# hypothesis_version: 6.148.7
+
+['__main__', 'billing', 'decisions', 'expected_sink_kind', 'expected_violation', 'gpt-4o-2026-03', 'graph', 'id', 'llm', 'policy', 'raised', 'restricted', 'rewriter_calls', 'secret', 'seen', 'title', 'violation_text']

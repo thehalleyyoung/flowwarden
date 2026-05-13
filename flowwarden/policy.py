@@ -16,7 +16,11 @@ GOFAI smells). Grammar (v1, additive over v0):
     atom           := 'label' '(' (NAME | NAME '=' VALUE | '*') ')'
                     | '(' label_expr ')'
     sink_pred      := ('sink'|'tool'|'llm_call') '(' (NAME | '*') ')'
-    condition      := DOTTED_IDENT op rhs
+    condition      := cond_or
+    cond_or        := cond_and { 'or' cond_and }
+    cond_and       := cond_unary { 'and' cond_unary }
+    cond_unary     := 'not' cond_unary | cond_atom
+    cond_atom      := '(' condition ')' | DOTTED_IDENT op rhs
     op             := '==' | '!=' | '<' | '<=' | '>' | '>='
                     | 'in' | 'not' 'in'
     rhs            := STRING | NUMBER | '[' STRING { ',' STRING } ']'
@@ -37,13 +41,63 @@ Public surface is stable: ``parse_policy(source) -> Policy`` and
 """
 from __future__ import annotations
 
+import dataclasses
 import fnmatch
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Iterable
 
 from .labels import Label, LabelSet
+
+
+# ---------------------------------------------------------------------------
+# Source position tracking
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class SrcPos:
+    """Source position for an AST node (1-indexed line and column).
+
+    ``bool(pos)`` is True iff ``line > 0`` (i.e. the position is known).
+    ``end_line`` / ``end_col`` default to the start position when not given.
+    """
+
+    line: int = 0
+    col: int = 1
+    end_line: int = 0
+    end_col: int = 0
+
+    def __post_init__(self) -> None:
+        if self.end_line == 0:
+            self.end_line = self.line
+        if self.end_col == 0:
+            self.end_col = self.col
+
+    def __bool__(self) -> bool:
+        return self.line > 0
+
+
+def format_position(pos: SrcPos | None, source: str) -> str:
+    """Render a caret-annotated source snippet for ``pos`` within ``source``.
+
+    Returns an empty string when the position is unknown (``pos`` is ``None``
+    or ``bool(pos)`` is ``False``).  Returns ``"line L:C"`` when the line
+    falls outside the available source text.
+    """
+    if pos is None or not pos:
+        return ""
+    header = f"line {pos.line}:{pos.col}"
+    lines = source.splitlines()
+    if pos.line < 1 or pos.line > len(lines):
+        return header
+    src_line = lines[pos.line - 1]
+    indent = "    "
+    col = max(1, pos.col)
+    span = max(1, pos.end_col - pos.col) if pos.end_col > pos.col else 1
+    caret = " " * (col - 1) + "^" * span
+    return f"{header}\n{indent}{src_line}\n{indent}{caret}"
 
 
 # ---------------------------------------------------------------------------
@@ -206,10 +260,11 @@ class LabelExpr:
         raise ValueError(f"unknown LabelExpr op {op!r}")
 
 
-@dataclass
+@dataclass(frozen=True)
 class AtomLabel(LabelExpr):
     name: str
     attrs: dict[str, str] = field(default_factory=dict)
+    pos: SrcPos | None = field(default=None, compare=False, hash=False, init=False, repr=False)
 
     def matches(self, labels: LabelSet) -> bool:
         for label in labels:
@@ -235,9 +290,10 @@ class AtomLabel(LabelExpr):
 LabelPredicate = AtomLabel
 
 
-@dataclass
+@dataclass(frozen=True)
 class NotExpr(LabelExpr):
     expr: LabelExpr
+    pos: SrcPos | None = field(default=None, compare=False, hash=False, init=False, repr=False)
 
     def matches(self, labels: LabelSet) -> bool:
         return not self.expr.matches(labels)
@@ -249,10 +305,11 @@ class NotExpr(LabelExpr):
         return f"not {self.expr}"
 
 
-@dataclass
+@dataclass(frozen=True)
 class AndExpr(LabelExpr):
     lhs: LabelExpr
     rhs: LabelExpr
+    pos: SrcPos | None = field(default=None, compare=False, hash=False, init=False, repr=False)
 
     def matches(self, labels: LabelSet) -> bool:
         return self.lhs.matches(labels) and self.rhs.matches(labels)
@@ -264,10 +321,11 @@ class AndExpr(LabelExpr):
         return f"{self.lhs} and {self.rhs}"
 
 
-@dataclass
+@dataclass(frozen=True)
 class OrExpr(LabelExpr):
     lhs: LabelExpr
     rhs: LabelExpr
+    pos: SrcPos | None = field(default=None, compare=False, hash=False, init=False, repr=False)
 
     def matches(self, labels: LabelSet) -> bool:
         return self.lhs.matches(labels) or self.rhs.matches(labels)
@@ -284,10 +342,11 @@ class OrExpr(LabelExpr):
 # ---------------------------------------------------------------------------
 
 
-@dataclass
+@dataclass(frozen=True)
 class SinkPredicate:
     kind: str  # "sink" | "tool" | "llm_call"
     pattern: str
+    pos: SrcPos | None = field(default=None, compare=False, hash=False, init=False, repr=False)
 
     def matches(self, *, kind: str, name: str) -> bool:
         if self.kind != kind:
@@ -324,50 +383,179 @@ def _coerce_numeric(value: Any) -> tuple[bool, float]:
     return False, 0.0
 
 
-@dataclass
-class Condition:
+def _resolve_label_attr(labels: LabelSet, attr: str) -> list[Any]:
+    """Collect all values of ``attr`` across every label in the set.
+
+    ``attr == "level"`` resolves the ``Label.level`` field directly.
+    Anything else looks up ``label.attrs``.
+    """
+    out: list[Any] = []
+    for lbl in labels:
+        if attr == "level":
+            out.append(lbl.level)
+        else:
+            d = dict(lbl.attrs)
+            if attr in d:
+                out.append(d[attr])
+    return out
+
+
+class CondExpr:
+    """Abstract base class for condition expressions in ``where`` clauses."""
+
+    def evaluate(self, ctx: dict[str, Any], labels: LabelSet | None = None) -> bool:  # pragma: no cover
+        raise NotImplementedError
+
+    def to_dict(self) -> dict[str, Any]:  # pragma: no cover
+        raise NotImplementedError
+
+    @staticmethod
+    def from_dict(d: dict[str, Any]) -> "CondExpr":
+        """Reconstruct a ``CondExpr`` from its ``to_dict()`` representation.
+
+        Also handles the legacy atomic shape ``{field, op, value}`` that
+        lacks a top-level ``op`` discriminator.
+        """
+        op = d.get("op")
+        if op == "and":
+            return AndCondition(
+                lhs=CondExpr.from_dict(d["lhs"]),
+                rhs=CondExpr.from_dict(d["rhs"]),
+            )
+        if op == "or":
+            return OrCondition(
+                lhs=CondExpr.from_dict(d["lhs"]),
+                rhs=CondExpr.from_dict(d["rhs"]),
+            )
+        if op == "not":
+            return NotCondition(expr=CondExpr.from_dict(d["expr"]))
+        # Atomic condition — ``op`` here is the comparison operator, not
+        # the combinator. ``field`` must be present.
+        if "field" in d:
+            cond = Condition(field=d["field"], op=d["op"], value=d["value"])
+            return cond
+        raise ValueError(f"cannot deserialise CondExpr from {d!r}")
+
+
+@dataclass(frozen=True)
+class Condition(CondExpr):
     """A ``DOTTED_IDENT op rhs`` condition.
 
     ``op`` extended over v0 to ``<``, ``<=``, ``>``, ``>=``, ``in``,
     ``not in``. RHS may be a string, a number, or a list of strings.
+
+    When the LHS starts with ``label.`` the condition resolves
+    existentially over the matched ``LabelSet`` rather than ``ctx``.
     """
 
     field: str
     op: str
     value: Any  # str | float | list[str]
+    pos: SrcPos | None = field(default=None, compare=False, hash=False, init=False, repr=False)
 
-    def evaluate(self, ctx: dict[str, Any]) -> bool:
+    def evaluate(self, ctx: dict[str, Any], labels: LabelSet | None = None) -> bool:
+        if self.field.startswith("label."):
+            return self._evaluate_label(self.field[len("label."):], labels or LabelSet())
         actual = _resolve_dotted(ctx, self.field)
+        return self._compare(actual, self.op, self.value)
+
+    def _evaluate_label(self, attr: str, labels: LabelSet) -> bool:
+        values = _resolve_label_attr(labels, attr)
         op = self.op
         if op == "==":
-            return actual == self.value
+            return self.value in values
         if op == "!=":
-            return actual != self.value
-        if op in ("in", "not in"):
+            return self.value not in values
+        if op == "in":
             assert isinstance(self.value, (list, tuple, set, frozenset))
-            present = actual in self.value
+            return any(v in self.value for v in values)
+        if op == "not in":
+            assert isinstance(self.value, (list, tuple, set, frozenset))
+            return all(v not in self.value for v in values)
+        if op in ("<", "<=", ">", ">="):
+            return any(
+                self._numeric_compare(v, op, self.value) for v in values
+            )
+        return False
+
+    @staticmethod
+    def _numeric_compare(a: Any, op: str, b: Any) -> bool:
+        ok_a, fa = _coerce_numeric(a)
+        ok_b, fb = _coerce_numeric(b)
+        if not (ok_a and ok_b):
+            return False
+        return {"<": fa < fb, "<=": fa <= fb, ">": fa > fb, ">=": fa >= fb}[op]
+
+    @staticmethod
+    def _compare(actual: Any, op: str, value: Any) -> bool:
+        if op == "==":
+            return actual == value
+        if op == "!=":
+            return actual != value
+        if op in ("in", "not in"):
+            assert isinstance(value, (list, tuple, set, frozenset))
+            present = actual in value
             return present if op == "in" else not present
         if op in ("<", "<=", ">", ">="):
             ok_a, fa = _coerce_numeric(actual)
-            ok_b, fb = _coerce_numeric(self.value)
+            ok_b, fb = _coerce_numeric(value)
             if not (ok_a and ok_b):
                 return False
-            return {
-                "<": fa < fb, "<=": fa <= fb,
-                ">": fa > fb, ">=": fa >= fb,
-            }[op]
+            return {"<": fa < fb, "<=": fa <= fb, ">": fa > fb, ">=": fa >= fb}[op]
         return False
 
     def to_dict(self) -> dict[str, Any]:
         return {"field": self.field, "op": self.op, "value": self.value}
 
 
-@dataclass
+@dataclass(frozen=True)
+class AndCondition(CondExpr):
+    """Logical conjunction of two ``CondExpr`` nodes."""
+
+    lhs: CondExpr
+    rhs: CondExpr
+
+    def evaluate(self, ctx: dict[str, Any], labels: LabelSet | None = None) -> bool:
+        return self.lhs.evaluate(ctx, labels) and self.rhs.evaluate(ctx, labels)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"op": "and", "lhs": self.lhs.to_dict(), "rhs": self.rhs.to_dict()}
+
+
+@dataclass(frozen=True)
+class OrCondition(CondExpr):
+    """Logical disjunction of two ``CondExpr`` nodes."""
+
+    lhs: CondExpr
+    rhs: CondExpr
+
+    def evaluate(self, ctx: dict[str, Any], labels: LabelSet | None = None) -> bool:
+        return self.lhs.evaluate(ctx, labels) or self.rhs.evaluate(ctx, labels)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"op": "or", "lhs": self.lhs.to_dict(), "rhs": self.rhs.to_dict()}
+
+
+@dataclass(frozen=True)
+class NotCondition(CondExpr):
+    """Logical negation of a ``CondExpr`` node."""
+
+    expr: CondExpr
+
+    def evaluate(self, ctx: dict[str, Any], labels: LabelSet | None = None) -> bool:
+        return not self.expr.evaluate(ctx, labels)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"op": "not", "expr": self.expr.to_dict()}
+
+
+@dataclass(frozen=True)
 class PropagateExpr:
     """``propagate(label=NAME) [to_output]`` — guards an allow-rule."""
 
     label_name: str
     to_output: bool = False
+    pos: SrcPos | None = field(default=None, compare=False, hash=False, init=False, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {"label_name": self.label_name, "to_output": self.to_output}
@@ -377,17 +565,18 @@ class PropagateExpr:
         return s + " to_output" if self.to_output else s
 
 
-@dataclass
+@dataclass(frozen=True)
 class Rule:
     kind: str  # "forbid" | "allow" | "redact" | "require"
     label: LabelExpr | None
     sink: SinkPredicate
-    condition: Condition | None = None
+    condition: CondExpr | None = None
     propagate: PropagateExpr | None = None
     requirement: str | None = None
     requirement_arg: float | bool | None = None
     raw: str = ""
     line: int = 0
+    pos: SrcPos | None = field(default=None, compare=False, hash=False, init=False, repr=False)
 
     def __str__(self) -> str:
         if self.raw:
@@ -444,7 +633,7 @@ class Rule:
         )
 
 
-@dataclass
+@dataclass(frozen=True)
 class EventPredicate:
     """Matches an entry in the AgentRun event log.
 
@@ -459,6 +648,7 @@ class EventPredicate:
     """
     kind: str
     pattern: str
+    pos: SrcPos | None = field(default=None, compare=False, hash=False, init=False, repr=False)
 
     def matches_event(self, ev: dict[str, Any]) -> bool:
         if ev.get("kind") != self.kind:
@@ -474,7 +664,7 @@ class EventPredicate:
         return f"{self.kind}({self.pattern})"
 
 
-@dataclass
+@dataclass(frozen=True)
 class TemporalRule:
     """``require <event> before <sink> [when <event> preceded]``.
 
@@ -494,6 +684,7 @@ class TemporalRule:
     when_preceded: EventPredicate | None = None
     raw: str = ""
     line: int = 0
+    pos: SrcPos | None = field(default=None, compare=False, hash=False, init=False, repr=False)
 
     def __str__(self) -> str:
         if self.raw:
@@ -546,23 +737,25 @@ class TemporalRule:
         )
 
 
-@dataclass
+@dataclass(frozen=True)
 class ConfigEntry:
     key: str
     value: Any
     task: str | None = None
+    pos: SrcPos | None = field(default=None, compare=False, hash=False, init=False, repr=False)
 
     def to_dict(self) -> dict[str, Any]:
         return {"key": self.key, "value": self.value, "task": self.task}
 
 
-@dataclass
+@dataclass(frozen=True)
 class Policy:
     rules: list[Rule] = field(default_factory=list)
     config: list[ConfigEntry] = field(default_factory=list)
     temporal_rules: list[TemporalRule] = field(default_factory=list)
     source: str = ""
     version: str = "v1"
+    pos: SrcPos | None = field(default=None, compare=False, hash=False, init=False, repr=False)
 
     def get_config(self, key: str, task: str | None = None, default: Any = None) -> Any:
         match = None
@@ -593,7 +786,7 @@ class Policy:
                 continue
             if not rule.label.matches(labels):
                 continue
-            if rule.condition is not None and not rule.condition.evaluate(ctx):
+            if rule.condition is not None and not rule.condition.evaluate(ctx, labels):
                 continue
             if rule.propagate is not None:
                 # An allow-rule with a propagate-clause is honoured only
@@ -652,11 +845,12 @@ class Policy:
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> "Policy":
-        pol = Policy(version=d.get("version", "v1"))
-        pol.rules = [Rule.from_dict(r) for r in d.get("rules", [])]
-        pol.config = [ConfigEntry(**c) for c in d.get("config", [])]
-        pol.temporal_rules = [TemporalRule.from_dict(r) for r in d.get("temporal_rules", [])]
-        return pol
+        return Policy(
+            version=d.get("version", "v1"),
+            rules=[Rule.from_dict(r) for r in d.get("rules", [])],
+            config=[ConfigEntry(**c) for c in d.get("config", [])],
+            temporal_rules=[TemporalRule.from_dict(r) for r in d.get("temporal_rules", [])],
+        )
 
 
 def combine_decisions(decisions: list[tuple[Rule, Decision]]) -> Decision:
@@ -734,7 +928,11 @@ class _Parser:
     # -- top level -------------------------------------------------------
 
     def parse(self) -> Policy:
+        first = self._peek()
         policy = Policy(source=self.source)
+        # Set policy position to start of source
+        p = SrcPos(line=max(1, first.line), col=first.col)
+        object.__setattr__(policy, "pos", p)
         while self._peek().kind != "EOF":
             tok = self._peek()
             start_line = tok.line
@@ -748,8 +946,12 @@ class _Parser:
                 rule_or_temporal = self._parse_require_rule()
                 if isinstance(rule_or_temporal, TemporalRule):
                     self._accept("DOT")
-                    rule_or_temporal.line = start_line
-                    rule_or_temporal.raw = self._src_line(start_line).strip()
+                    rule_or_temporal = replace(
+                        rule_or_temporal,
+                        line=start_line,
+                        raw=self._src_line(start_line).strip(),
+                    )
+                    object.__setattr__(rule_or_temporal, "pos", SrcPos(line=start_line, col=tok.col))
                     policy.temporal_rules.append(rule_or_temporal)
                     continue
                 rule = rule_or_temporal
@@ -760,8 +962,8 @@ class _Parser:
             else:
                 self._fail(tok, expected="forbid|allow|redact|require|config")
             self._accept("DOT")
-            rule.line = start_line
-            rule.raw = self._src_line(start_line).strip()
+            rule = replace(rule, line=start_line, raw=self._src_line(start_line).strip())
+            object.__setattr__(rule, "pos", SrcPos(line=start_line, col=tok.col))
             policy.rules.append(rule)
         return policy
 
@@ -791,22 +993,31 @@ class _Parser:
         return self._parse_or()
 
     def _parse_or(self) -> LabelExpr:
+        start = self._peek()
         node = self._parse_and()
         while self._accept("KW_OR"):
             rhs = self._parse_and()
-            node = OrExpr(node, rhs)
+            combined = OrExpr(node, rhs)
+            object.__setattr__(combined, "pos", SrcPos(line=start.line, col=start.col))
+            node = combined
         return node
 
     def _parse_and(self) -> LabelExpr:
+        start = self._peek()
         node = self._parse_unary()
         while self._accept("KW_AND"):
             rhs = self._parse_unary()
-            node = AndExpr(node, rhs)
+            combined = AndExpr(node, rhs)
+            object.__setattr__(combined, "pos", SrcPos(line=start.line, col=start.col))
+            node = combined
         return node
 
     def _parse_unary(self) -> LabelExpr:
-        if self._accept("KW_NOT"):
-            return NotExpr(self._parse_unary())
+        if tok := self._accept("KW_NOT"):
+            inner = self._parse_unary()
+            n = NotExpr(inner)
+            object.__setattr__(n, "pos", SrcPos(line=tok.line, col=tok.col))
+            return n
         return self._parse_atom()
 
     def _parse_atom(self) -> LabelExpr:
@@ -814,7 +1025,7 @@ class _Parser:
             expr = self._parse_label_expr()
             self._expect("RPAREN", label="')'")
             return expr
-        self._expect("KW_LABEL", label="'label'")
+        label_tok = self._expect("KW_LABEL", label="'label'")
         self._expect("LPAREN", label="'('")
         tok = self._advance()
         name: str
@@ -834,16 +1045,23 @@ class _Parser:
                 attrs[name] = val
         else:
             self._fail(tok, expected="label name or '*'")
-        self._expect("RPAREN", label="')'")
-        return AtomLabel(name=name, attrs=attrs)
+        close_paren = self._expect("RPAREN", label="')'")
+        atom = AtomLabel(name=name, attrs=attrs)
+        # Position spans from "label" keyword through closing paren.
+        end_col = close_paren.col + 1  # one past the ')'
+        object.__setattr__(atom, "pos", SrcPos(
+            line=label_tok.line, col=label_tok.col,
+            end_line=close_paren.line, end_col=end_col,
+        ))
+        return atom
 
     # -- sinks -----------------------------------------------------------
 
     def _parse_sink_pred(self) -> SinkPredicate:
-        tok = self._advance()
-        if tok.kind not in ("KW_SINK", "KW_TOOL", "KW_LLM_CALL"):
-            self._fail(tok, expected="sink|tool|llm_call")
-        kind = tok.value
+        start_tok = self._advance()
+        if start_tok.kind not in ("KW_SINK", "KW_TOOL", "KW_LLM_CALL"):
+            self._fail(start_tok, expected="sink|tool|llm_call")
+        kind = start_tok.value
         self._expect("LPAREN", label="'('")
         nm = self._advance()
         if nm.kind == "STAR":
@@ -856,13 +1074,45 @@ class _Parser:
                 pattern = pattern + "*"
         else:
             self._fail(nm, expected="sink name or '*'")
-        self._expect("RPAREN", label="')'")
-        return SinkPredicate(kind=kind, pattern=pattern)
+        close_paren = self._expect("RPAREN", label="')'")
+        sp = SinkPredicate(kind=kind, pattern=pattern)
+        object.__setattr__(sp, "pos", SrcPos(
+            line=start_tok.line, col=start_tok.col,
+            end_line=close_paren.line, end_col=close_paren.col + 1,
+        ))
+        return sp
 
-    # -- conditions ------------------------------------------------------
+    # -- conditions (or > and > not > atom) ------------------------------
 
-    def _parse_condition(self) -> Condition:
-        ident = self._expect("IDENT", label="condition LHS identifier")
+    def _parse_condition(self) -> CondExpr:
+        return self._parse_cond_or()
+
+    def _parse_cond_or(self) -> CondExpr:
+        start = self._peek()
+        node = self._parse_cond_and()
+        while self._accept("KW_OR"):
+            rhs = self._parse_cond_and()
+            node = OrCondition(lhs=node, rhs=rhs)
+        return node
+
+    def _parse_cond_and(self) -> CondExpr:
+        node = self._parse_cond_unary()
+        while self._accept("KW_AND"):
+            rhs = self._parse_cond_unary()
+            node = AndCondition(lhs=node, rhs=rhs)
+        return node
+
+    def _parse_cond_unary(self) -> CondExpr:
+        if self._accept("KW_NOT"):
+            return NotCondition(expr=self._parse_cond_unary())
+        return self._parse_cond_atom()
+
+    def _parse_cond_atom(self) -> CondExpr:
+        if self._accept("LPAREN"):
+            cond = self._parse_cond_or()
+            self._expect("RPAREN", label="')'")
+            return cond
+        start_tok = self._expect("IDENT", label="condition LHS identifier")
         op_tok = self._peek()
         op_map = {
             "OP_EQ": "==", "OP_NE": "!=",
@@ -883,7 +1133,9 @@ class _Parser:
             self._fail(op_tok, expected="condition operator")
             op = "=="  # unreachable (helps the type checker)
         value = self._parse_rhs()
-        return Condition(field=ident.value, op=op, value=value)
+        cond = Condition(field=start_tok.value, op=op, value=value)
+        object.__setattr__(cond, "pos", SrcPos(line=start_tok.line, col=start_tok.col))
+        return cond
 
     def _parse_rhs(self) -> Any:
         tok = self._advance()
@@ -914,14 +1166,16 @@ class _Parser:
     # -- propagate clause -----------------------------------------------
 
     def _parse_propagate_expr(self) -> PropagateExpr:
-        self._expect("KW_PROPAGATE", label="'propagate'")
+        start_tok = self._expect("KW_PROPAGATE", label="'propagate'")
         self._expect("LPAREN", label="'('")
         self._expect("KW_LABEL", label="'label'")
         self._expect("EQUALS", label="'='")
         nm = self._expect("IDENT", label="label name")
         self._expect("RPAREN", label="')'")
         to_output = bool(self._accept("KW_TO_OUTPUT"))
-        return PropagateExpr(label_name=nm.value, to_output=to_output)
+        prop = PropagateExpr(label_name=nm.value, to_output=to_output)
+        object.__setattr__(prop, "pos", SrcPos(line=start_tok.line, col=start_tok.col))
+        return prop
 
     # -- require ---------------------------------------------------------
 
@@ -970,17 +1224,21 @@ class _Parser:
         tok = self._peek()
         if tok.kind in ("KW_TOOL", "KW_LLM_CALL", "KW_SINK"):
             sp = self._parse_sink_pred()
-            return EventPredicate(kind=sp.kind, pattern=sp.pattern)
+            ep = EventPredicate(kind=sp.kind, pattern=sp.pattern)
+            object.__setattr__(ep, "pos", sp.pos)
+            return ep
         if tok.kind == "IDENT":
             self._advance()
-            return EventPredicate(kind="event", pattern=tok.value)
+            ep = EventPredicate(kind="event", pattern=tok.value)
+            object.__setattr__(ep, "pos", SrcPos(line=tok.line, col=tok.col))
+            return ep
         self._fail(tok, expected="event name or tool(...)/llm_call(...)/sink(...)")
         return EventPredicate(kind="event", pattern="")  # unreachable
 
     # -- config ----------------------------------------------------------
 
     def _parse_config_rule(self, policy: Policy) -> None:
-        self._advance()  # 'config'
+        start_tok = self._advance()  # 'config'
         key = self._expect("IDENT", label="config key")
         self._expect("EQUALS", label="'='")
         val_tok = self._advance()
@@ -998,10 +1256,16 @@ class _Parser:
             task_tok = self._expect("STRING", label="task name string")
             task = task_tok.value.strip('"')
             self._expect("RPAREN", label="')'")
-        policy.config.append(ConfigEntry(key=key.value, value=value, task=task))
+        entry = ConfigEntry(key=key.value, value=value, task=task)
+        object.__setattr__(entry, "pos", SrcPos(line=start_tok.line, col=start_tok.col))
+        policy.config.append(entry)
 
 
 def parse_policy(source: str) -> Policy:
     """Parse policy source into a :class:`Policy`."""
     tokens = _tokenize(source)
     return _Parser(tokens, source).parse()
+
+
+#: Legacy alias — the current parser already tracks positions.
+_parse_policy_legacy = parse_policy

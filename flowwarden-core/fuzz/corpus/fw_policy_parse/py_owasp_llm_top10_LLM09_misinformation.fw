@@ -1,0 +1,20 @@
+# OWASP LLM09:2025 — Misinformation
+#
+# Misinformation is mostly a model-quality problem, but the dataflow
+# slice we can enforce: claims that originate from an `unverified` or
+# `low_confidence` source must not be served at high-stakes sinks
+# (medical advice channels, legal advice channels, financial advice
+# channels) without a citation/attestation requirement.
+
+forbid label(unverified)     flow_to tool(medical_advice_send).
+forbid label(unverified)     flow_to tool(legal_advice_send).
+forbid label(unverified)     flow_to tool(financial_advice_send).
+forbid label(low_confidence) flow_to tool(medical_advice_send).
+forbid label(low_confidence) flow_to tool(legal_advice_send).
+forbid label(low_confidence) flow_to tool(financial_advice_send).
+
+# Coverage: the user-facing high-stakes response must be (almost)
+# entirely traceable to a known source.
+require provenance_coverage(0.99) at sink(medical_advice_response).
+require provenance_coverage(0.99) at sink(legal_advice_response).
+require provenance_coverage(0.99) at sink(financial_advice_response).

@@ -1,0 +1,12 @@
+usage: flowwarden trace diff [-h] [--json] [--fail-on-diff] run_a run_b
+
+compare provenance graphs from two run logs
+
+positional arguments:
+  run_a
+  run_b
+
+options:
+  -h, --help      show this help message and exit
+  --json
+  --fail-on-diff

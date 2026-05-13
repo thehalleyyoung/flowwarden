@@ -1,0 +1,85 @@
+{
+  "flows": [
+    {
+      "file": "examples/pii_email.py",
+      "labels": [
+        "pii"
+      ],
+      "line": 28,
+      "sink_arg": "body",
+      "sink_tool": "send_email",
+      "source_tool": "fetch_user_record",
+      "via": [
+        "user_data"
+      ]
+    }
+  ],
+  "flowwarden_version": "0.0.1",
+  "policy": {
+    "path": "examples/policy.fw",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "root": "examples",
+  "schema_version": "1.0",
+  "summary": {
+    "error_count": 1,
+    "flow_count": 1,
+    "tool_count": 2,
+    "violation_count": 1,
+    "warning_count": 0
+  },
+  "tools": [
+    {
+      "accept_labels": {},
+      "accepts": {},
+      "file": "examples/pii_email.py",
+      "line": 12,
+      "name": "fetch_user_record",
+      "return_labels": [
+        {
+          "attrs": {},
+          "name": "pii",
+          "raw": "Label('pii')"
+        }
+      ],
+      "returns": "Label('pii')"
+    },
+    {
+      "accept_labels": {
+        "body": [
+          {
+            "attrs": {},
+            "name": "EXTERNAL",
+            "raw": "EXTERNAL"
+          }
+        ]
+      },
+      "accepts": {
+        "body": "EXTERNAL"
+      },
+      "file": "examples/pii_email.py",
+      "line": 20,
+      "name": "send_email",
+      "return_labels": [],
+      "returns": null
+    }
+  ],
+  "version": "0.0.1",
+  "violations": [
+    {
+      "file": "examples/pii_email.py",
+      "labels": [
+        "pii"
+      ],
+      "level": "error",
+      "line": 28,
+      "message": "Label 'pii' flows into send_email.body which is annotated EXTERNAL",
+      "policy_line": 3,
+      "rule": "forbid label(pii) flow_to sink(send_email)",
+      "rule_id": "FW0010",
+      "sink_arg": "body",
+      "sink_tool": "send_email",
+      "source_tool": "fetch_user_record"
+    }
+  ]
+}

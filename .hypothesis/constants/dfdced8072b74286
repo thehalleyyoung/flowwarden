@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/flowwarden/flowwarden/_testing/mutation_audit_pack.py
+# hypothesis_version: 6.148.7
+
+[0.0, 1000.0, 1001.0, '..', '<crashed>', '<imports>', '<module-import>', 'MissingAttestation', 'anon.runlog.jsonl', 'archive_path', 'attestation', 'contents', 'event', 'evil.txt', 'exec', 'flowwarden', 'if False:', 'manifest', 'manifest.json', 'no-run-entry', 'not-raised', 'pack.tar.gz', 'pack_id', 'r:gz', 'raised', 'real.fw', 'return True', 'run-001', 'run-counted', 'run-hash', 'run-noa', 'run-orphan', 'run-sign', 'run-sym', 'run-tamper', 'run.attestation.json', 'run.runlog.jsonl', 'run_end', 'run_id', 'run_start', 'runs', 'runs/', 'schema', 'sha256', 'sha256:', 'sig', 'signature_chain', 'signing_disabled', 'subdir', 'symlink-excluded', 'symlink-included', 'symlink-unsupported', 'symlink_not_excluded', 'symlinked', 'symlinked.fw', 'tampered-id-9999', 'tampered.tar.gz', 'ts', 'utf-8', 'w', 'w:gz']

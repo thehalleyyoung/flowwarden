@@ -1,0 +1,4 @@
+# file: /Users/halleyyoung/projects/kitchensink/repos/ragdoctor/ragdoctor/generation.py
+# hypothesis_version: 6.148.7
+
+[0.0, 0.5, 1.0, 30.0, 237, 240, '**Sources:**', '-p', '...', '.?!', '1', '\\[(\\d+)\\]', '\\n{2,}', '\\s+', 'agent', 'brier_score', 'calibration_gap', 'chunk_id', 'citation_coverage', 'citations', 'cites', 'claude', 'codex', 'copilot', 'doc_id', 'ece', 'extractive', 'faithfulness', 'generator', 'index', 'marker', 'mean_observed', 'mean_predicted', 'n_bins', 'n_citations', 'n_hits', 'n_samples', 'n_sentences', 'query', 'quote', 'raw_text', 'sentences', 'span', 'template', 'text']

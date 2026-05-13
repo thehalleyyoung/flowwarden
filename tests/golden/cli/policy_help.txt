@@ -1,0 +1,12 @@
+usage: flowwarden policy [-h] {lint,presets,show,check} ...
+
+positional arguments:
+  {lint,presets,show,check}
+    presets             list bundled OWASP LLM Top 10 (2025) presets
+    show                print a bundled preset .fw source (name: LLM01..LLM10
+                        or 'all')
+    check               validate a .fw policy file against the published JSON
+                        Schema for the DSL
+
+options:
+  -h, --help            show this help message and exit

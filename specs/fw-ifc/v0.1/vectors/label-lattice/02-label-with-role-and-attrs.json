@@ -1,0 +1,30 @@
+{
+  "expected": {
+    "canonical": {
+      "attrs": [
+        [
+          "alpha",
+          "a"
+        ],
+        [
+          "zeta",
+          "z"
+        ]
+      ],
+      "level": "confidential",
+      "name": "tenant",
+      "role": "owner"
+    },
+    "canonical_json": "{\"attrs\":[[\"alpha\",\"a\"],[\"zeta\",\"z\"]],\"level\":\"confidential\",\"name\":\"tenant\",\"role\":\"owner\"}",
+    "digest_sha256": "5d503eec360adde0fa25028bb1edd797a9d6ebe94935def64e07f9142233f4a3"
+  },
+  "inputs": {
+    "python_repr": "Label('tenant', level='confidential', role='owner', attrs=(('zeta','z'),('alpha','a')))"
+  },
+  "meta": {
+    "description": "A Label with role and attrs. Attrs are emitted as [[k, v], ...] sorted lexicographically by key, regardless of input order.",
+    "kind": "label-lattice",
+    "name": "02-label-with-role-and-attrs",
+    "spec_version": "fw-ifc-v0.1-draft"
+  }
+}

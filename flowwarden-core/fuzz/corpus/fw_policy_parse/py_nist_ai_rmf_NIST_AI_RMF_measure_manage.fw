@@ -1,0 +1,24 @@
+# NIST AI Risk Management Framework — MEASURE + MANAGE functions
+#
+# MEASURE-2: enforce numeric quality metrics on model output sinks.
+# MANAGE-3: ensure incident-response posture before any production
+# rollout sink.
+
+# MEASURE-2.5: AI system performance is regularly evaluated. We
+# require provenance coverage on any output that reaches a
+# production sink.
+require provenance_coverage(0.95)  at sink(production_response).
+require attestation(signed=true)   at sink(production_response).
+
+# MEASURE-2.7: AI system safety is evaluated. Any output labelled
+# `unsafe_unrated` must never escape.
+forbid label(unsafe_unrated)       flow_to sink(external).
+forbid label(unsafe_unrated)       flow_to tool(public_publish).
+
+# MANAGE-2.4: continuously monitor and document mechanisms exist for
+# incident response BEFORE a production deploy executes.
+require incident_response_ready    before tool(production_deploy).
+require rollback_plan_recorded     before tool(production_deploy).
+
+# MANAGE-4.1: post-deployment monitoring active.
+require monitoring_active          before tool(production_deploy).
