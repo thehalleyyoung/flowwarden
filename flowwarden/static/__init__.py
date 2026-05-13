@@ -304,6 +304,7 @@ def _expr_label_sources(
     expr: ast.AST,
     var_origins: dict[str, tuple[str, list[LabelHint]]],
     tool_by_name: dict[str, StaticToolDef],
+    wrappers: "dict[str, str] | None" = None,
 ) -> list[tuple[str, list[LabelHint]]]:
     """Return list of (source_tool, labels) contributing to expr.
 
@@ -317,19 +318,24 @@ def _expr_label_sources(
         if callee in tool_by_name:
             t = tool_by_name[callee]
             sources.append((callee, list(t.return_labels)))
+        elif callee and wrappers:
+            resolved = resolve_trivial_wrapper(callee, wrappers)
+            if resolved is not None and resolved in tool_by_name:
+                t = tool_by_name[resolved]
+                sources.append((resolved, list(t.return_labels)))
         # ``something.format(x, y=z)`` propagates from receiver and args
         if isinstance(expr.func, ast.Attribute) and expr.func.attr == "format":
             sources.extend(
-                _expr_label_sources(expr.func.value, var_origins, tool_by_name)
+                _expr_label_sources(expr.func.value, var_origins, tool_by_name, wrappers)
             )
             for a in expr.args:
-                sources.extend(_expr_label_sources(a, var_origins, tool_by_name))
+                sources.extend(_expr_label_sources(a, var_origins, tool_by_name, wrappers))
             for kw in expr.keywords:
-                sources.extend(_expr_label_sources(kw.value, var_origins, tool_by_name))
+                sources.extend(_expr_label_sources(kw.value, var_origins, tool_by_name, wrappers))
         # ``str.join(items)``
         if isinstance(expr.func, ast.Attribute) and expr.func.attr == "join":
             for a in expr.args:
-                sources.extend(_expr_label_sources(a, var_origins, tool_by_name))
+                sources.extend(_expr_label_sources(a, var_origins, tool_by_name, wrappers))
         return sources
 
     if isinstance(expr, ast.Name):
@@ -341,30 +347,30 @@ def _expr_label_sources(
     if isinstance(expr, ast.JoinedStr):
         for v in expr.values:
             if isinstance(v, ast.FormattedValue):
-                sources.extend(_expr_label_sources(v.value, var_origins, tool_by_name))
+                sources.extend(_expr_label_sources(v.value, var_origins, tool_by_name, wrappers))
         return sources
 
     if isinstance(expr, ast.BinOp):
-        sources.extend(_expr_label_sources(expr.left, var_origins, tool_by_name))
-        sources.extend(_expr_label_sources(expr.right, var_origins, tool_by_name))
+        sources.extend(_expr_label_sources(expr.left, var_origins, tool_by_name, wrappers))
+        sources.extend(_expr_label_sources(expr.right, var_origins, tool_by_name, wrappers))
         return sources
 
     if isinstance(expr, (ast.List, ast.Tuple, ast.Set)):
         for elt in expr.elts:
-            sources.extend(_expr_label_sources(elt, var_origins, tool_by_name))
+            sources.extend(_expr_label_sources(elt, var_origins, tool_by_name, wrappers))
         return sources
 
     if isinstance(expr, ast.Dict):
         for v in expr.values:
             if v is not None:
-                sources.extend(_expr_label_sources(v, var_origins, tool_by_name))
+                sources.extend(_expr_label_sources(v, var_origins, tool_by_name, wrappers))
         return sources
 
     if isinstance(expr, ast.Subscript):
-        return _expr_label_sources(expr.value, var_origins, tool_by_name)
+        return _expr_label_sources(expr.value, var_origins, tool_by_name, wrappers)
 
     if isinstance(expr, ast.Attribute):
-        return _expr_label_sources(expr.value, var_origins, tool_by_name)
+        return _expr_label_sources(expr.value, var_origins, tool_by_name, wrappers)
 
     return sources
 
@@ -373,6 +379,7 @@ def _walk_function_for_flows(
     func: ast.FunctionDef | ast.AsyncFunctionDef,
     tool_by_name: dict[str, StaticToolDef],
     file: str,
+    wrappers: "dict[str, str] | None" = None,
 ) -> list[StaticFlow]:
     """Linear (statement-order) scan of function body."""
     var_origins: dict[str, tuple[str, list[LabelHint]]] = {}
@@ -383,7 +390,7 @@ def _walk_function_for_flows(
             value = getattr(stmt, "value", None)
             if value is None:
                 continue
-            srcs = _expr_label_sources(value, var_origins, tool_by_name)
+            srcs = _expr_label_sources(value, var_origins, tool_by_name, wrappers)
             if not srcs:
                 continue
             # union all contributing labels under the first source name
@@ -404,18 +411,25 @@ def _walk_function_for_flows(
 
         if isinstance(stmt, ast.Call):
             callee = _call_name(stmt.func)
-            if callee is None or callee not in tool_by_name:
+            if callee is None:
                 continue
-            sink = tool_by_name[callee]
+            # Direct tool call or wrapper resolved to a tool.
+            sink = tool_by_name.get(callee)
+            if sink is None and wrappers:
+                resolved = resolve_trivial_wrapper(callee, wrappers)
+                if resolved is not None:
+                    sink = tool_by_name.get(resolved)
+            if sink is None:
+                continue
             for idx, arg in enumerate(stmt.args):
                 _record_arg_flow(
-                    flows, arg, f"arg{idx}", sink, var_origins, tool_by_name, file, stmt.lineno
+                    flows, arg, f"arg{idx}", sink, var_origins, tool_by_name, file, stmt.lineno, wrappers
                 )
             for kw in stmt.keywords:
                 if kw.arg is None:
                     continue
                 _record_arg_flow(
-                    flows, kw.value, kw.arg, sink, var_origins, tool_by_name, file, stmt.lineno
+                    flows, kw.value, kw.arg, sink, var_origins, tool_by_name, file, stmt.lineno, wrappers
                 )
 
     return flows
@@ -430,8 +444,9 @@ def _record_arg_flow(
     tool_by_name: dict[str, StaticToolDef],
     file: str,
     line: int,
+    wrappers: "dict[str, str] | None" = None,
 ) -> None:
-    srcs = _expr_label_sources(arg_expr, var_origins, tool_by_name)
+    srcs = _expr_label_sources(arg_expr, var_origins, tool_by_name, wrappers)
     if not srcs:
         return
     referenced = _collect_referenced_locals(arg_expr) if not isinstance(arg_expr, ast.Call) else []
@@ -483,6 +498,7 @@ def analyse_flows(
         # ---- Non-cached path (original behaviour) ----
         tools = discover_tools(root)
         tool_by_name = {t.name: t for t in tools}
+        wrappers = find_trivial_wrappers(root)
         flows: list[StaticFlow] = []
         for py in sorted(root.rglob("*.py")):
             try:
@@ -491,7 +507,7 @@ def analyse_flows(
                 continue
             for node in ast.walk(tree):
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    flows.extend(_walk_function_for_flows(node, tool_by_name, str(py)))
+                    flows.extend(_walk_function_for_flows(node, tool_by_name, str(py), wrappers))
     else:
         # ---- Cached path ----
         if not isinstance(cache, StaticCache):
@@ -538,6 +554,7 @@ def analyse_flows(
         cache_tools_valid = new_tools_hash == state.tools_hash
         tools = all_tools
         tool_by_name = {t.name: t for t in tools}
+        wrappers = find_trivial_wrappers(root)
 
         # Phase 3 — flow analysis.  Reuse cached flows when the tool
         # table is unchanged; otherwise re-walk (but skip re-parse when
@@ -572,7 +589,7 @@ def analyse_flows(
             for node in ast.walk(file_tree):
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     file_flows.extend(
-                        _walk_function_for_flows(node, tool_by_name, py_str)
+                        _walk_function_for_flows(node, tool_by_name, py_str, wrappers)
                     )
             flows.extend(file_flows)
 
@@ -783,7 +800,406 @@ __all__ = [
     "discover_tools",
     "analyse_flows",
     "to_sarif",
+    "build_call_graph",
+    "CallSite",
+    "ToolCallGraph",
+    "find_trivial_wrappers",
+    "resolve_trivial_wrapper",
+    "to_json_report",
+    "load_static_report_schema",
+    "STATIC_REPORT_SCHEMA_VERSION",
 ]
+
+
+STATIC_REPORT_SCHEMA_VERSION: str = "1.0"
+
+_SCHEMA_DIR = Path(__file__).parent / "schemas"
+
+
+def load_static_report_schema() -> dict:
+    """Return the JSON Schema for the v1 static-analysis report format."""
+    import json as _json
+    schema_path = _SCHEMA_DIR / "static-report-v1.schema.json"
+    return _json.loads(schema_path.read_text(encoding="utf-8"))
+
+
+def to_json_report(
+    result: StaticAnalysisResult,
+    root: "str | Path | None" = None,
+    *,
+    policy_path: "str | None" = None,
+    policy_bytes: "bytes | None" = None,
+) -> dict:
+    """Emit a v1 JSON report dict from a :class:`StaticAnalysisResult`.
+
+    If ``policy_path`` and ``policy_bytes`` are supplied the report records
+    the policy file metadata including its SHA-256 digest.
+    """
+    import flowwarden as _fw
+
+    root_str = str(root) if root else ""
+
+    def _hint_to_dict(h: LabelHint) -> dict:
+        return {"name": h.name, "raw": h.raw, "attrs": dict(h.attrs)}
+
+    tools = []
+    for t in result.tools:
+        tools.append({
+            "name": t.name,
+            "file": t.file,
+            "line": t.line,
+            "returns": t.returns,
+            "accepts": dict(t.accepts),
+            "return_labels": [_hint_to_dict(h) for h in t.return_labels],
+            "accept_labels": {
+                k: [_hint_to_dict(h) for h in v]
+                for k, v in t.accept_labels.items()
+            },
+        })
+
+    flows = []
+    for f in result.flows:
+        flows.append({
+            "source_tool": f.source_tool,
+            "sink_tool": f.sink_tool,
+            "sink_arg": f.sink_arg,
+            "labels": [h.name for h in f.source_labels],
+            "via": list(f.via),
+            "file": f.file,
+            "line": f.line,
+        })
+
+    violations = []
+    for v in result.violations:
+        violations.append({
+            "rule_id": v.rule_id,
+            "level": v.level,
+            "message": v.message,
+            "rule": v.rule_text,
+            "policy_line": v.policy_line,
+            "file": v.flow.file,
+            "line": v.flow.line,
+            "source_tool": v.flow.source_tool,
+            "sink_tool": v.flow.sink_tool,
+            "sink_arg": v.flow.sink_arg,
+            "labels": [h.name for h in v.flow.source_labels],
+        })
+
+    error_count = sum(1 for v in violations if v["level"] == "error")
+    warning_count = sum(1 for v in violations if v["level"] == "warning")
+
+    policy: "dict | None" = None
+    if policy_path is not None:
+        policy = {"path": str(policy_path)}
+        if policy_bytes is not None:
+            import hashlib as _hashlib
+            policy["sha256"] = _hashlib.sha256(policy_bytes).hexdigest()
+
+    return {
+        "schema_version": STATIC_REPORT_SCHEMA_VERSION,
+        "flowwarden_version": getattr(_fw, "__version__", "unknown"),
+        "root": root_str if root_str else "",
+        "policy": policy,
+        "tools": tools,
+        "flows": flows,
+        "violations": violations,
+        "summary": {
+            "tool_count": len(tools),
+            "flow_count": len(flows),
+            "violation_count": len(violations),
+            "error_count": error_count,
+            "warning_count": warning_count,
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# Call graph
+# ---------------------------------------------------------------------------
+
+from dataclasses import dataclass as _dc, field as _field
+from typing import Iterator as _Iterator
+
+
+@_dc
+class CallSite:
+    """A single call edge in the static call graph."""
+
+    caller: str
+    callee: str
+    line: int = 0
+    file: str = ""
+    callee_is_tool: bool = False
+    resolves_to: "str | None" = None
+
+    def to_dict(self) -> dict:
+        d = {
+            "caller": self.caller,
+            "callee": self.callee,
+            "line": self.line,
+            "file": self.file,
+            "callee_is_tool": self.callee_is_tool,
+            "resolves_to": self.resolves_to,
+        }
+        # resolves_to_tool is True when resolves_to names a known tool.
+        # We can't know the tools set here, so we leave it as None by default
+        # and let ToolCallGraph.to_dict() fill it in.
+        d["resolves_to_tool"] = None
+        return d
+
+
+class ToolCallGraph:
+    """Static call graph for an analysed codebase."""
+
+    def __init__(
+        self,
+        edges: "list[CallSite]",
+        tools: "dict[str, StaticToolDef]",
+    ) -> None:
+        self.edges: list[CallSite] = edges
+        self.tools: dict[str, StaticToolDef] = tools
+
+    def callees_of(self, caller: str) -> "list[CallSite]":
+        """Return all call-sites where *caller* is the calling function."""
+        return [e for e in self.edges if e.caller == caller]
+
+    def callers_of(self, callee: str) -> "list[CallSite]":
+        """Return all call-sites where *callee* is the called function."""
+        return [e for e in self.edges if e.callee == callee]
+
+    def tool_callees_of(self, caller: str) -> "list[CallSite]":
+        """Return direct tool-call sites from *caller*."""
+        return [e for e in self.callees_of(caller) if e.callee_is_tool]
+
+    def reaches(self, caller: str, target: str) -> bool:
+        """Return True if *caller* transitively calls *target*."""
+        visited: set[str] = set()
+        queue = [caller]
+        while queue:
+            fn = queue.pop()
+            if fn in visited:
+                continue
+            visited.add(fn)
+            for site in self.callees_of(fn):
+                if site.callee == target:
+                    return True
+                queue.append(site.callee)
+        return False
+
+    def to_dict(self) -> dict:
+        return {
+            "tools": {name: {"name": name, "file": t.file, "line": t.line}
+                      for name, t in self.tools.items()},
+            "edges": [
+                {**e.to_dict(), "resolves_to_tool": (
+                    e.resolves_to in self.tools if e.resolves_to else False
+                )}
+                for e in self.edges
+            ],
+        }
+
+
+def build_call_graph(root: "str | Path") -> ToolCallGraph:
+    """Walk all ``*.py`` files under *root* and build a static call graph.
+
+    Returns a :class:`ToolCallGraph` with one :class:`CallSite` per
+    call expression found. Tools decorated with ``@flowwarden.tool``
+    (in any import style) are flagged as tools in the graph.
+    """
+    import ast as _ast
+
+    root = Path(root)
+    # First, discover tools.
+    tools: dict[str, StaticToolDef] = {}
+    for tool_def in discover_tools(root):
+        tools[tool_def.name] = tool_def
+
+    # Discover trivial wrappers.
+    wrappers = find_trivial_wrappers(root)
+
+    edges: list[CallSite] = []
+
+    def _qual_name(parts: list[str]) -> str:
+        return ".".join(parts) if parts else "<module>"
+
+    def _walk_body(
+        stmts: list[_ast.stmt],
+        scope: list[str],
+        file: str,
+        tools_set: set[str],
+    ) -> None:
+        for node in stmts:
+            if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                new_scope = scope + [node.name]
+                _walk_body(node.body, new_scope, file, tools_set)
+            elif isinstance(node, _ast.ClassDef):
+                new_scope = scope + [node.name]
+                _walk_body(node.body, new_scope, file, tools_set)
+            else:
+                for subnode in _ast.walk(node):
+                    if isinstance(subnode, _ast.Call):
+                        callee_name: str | None = None
+                        func = subnode.func
+                        if isinstance(func, _ast.Name):
+                            callee_name = func.id
+                        elif isinstance(func, _ast.Attribute):
+                            callee_name = func.attr
+                        if callee_name and callee_name != "tool":
+                            caller = _qual_name(scope)
+                            resolved = resolve_trivial_wrapper(callee_name, wrappers)
+                            edges.append(CallSite(
+                                caller=caller,
+                                callee=callee_name,
+                                line=getattr(subnode, "lineno", 0),
+                                file=file,
+                                callee_is_tool=(
+                                    callee_name in tools_set
+                                    or (resolved is not None and resolved in tools_set)
+                                ),
+                                resolves_to=resolved,
+                            ))
+
+    tools_set = set(tools)
+    for py_file in sorted(root.rglob("*.py")):
+        try:
+            tree = _ast.parse(py_file.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        rel = str(py_file)
+        _walk_body(tree.body, [], rel, tools_set)
+
+    return ToolCallGraph(edges=edges, tools=tools)
+
+
+def find_trivial_wrappers(root: "str | Path") -> dict[str, str]:
+    """Find trivial passthrough functions in all ``*.py`` under *root*.
+
+    A "trivial wrapper" is a function with exactly one return statement
+    (optionally preceded by a docstring) that passes all parameters
+    through to a single callee.  Returns a ``{wrapper_name: callee_name}``
+    mapping.  Self-recursive functions are excluded.
+    """
+    import ast as _ast
+
+    root = Path(root)
+    result: dict[str, str] = {}
+
+    for py_file in sorted(root.rglob("*.py")):
+        try:
+            tree = _ast.parse(py_file.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+
+        for node in _ast.walk(tree):
+            if not isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                continue
+            callee = _get_trivial_callee(node)
+            # Exclude self-recursive: callee is the same function name
+            if callee and callee != node.name:
+                result[node.name] = callee
+
+    return result
+
+
+def _get_trivial_callee(fn: "ast.FunctionDef | ast.AsyncFunctionDef") -> "str | None":
+    """If *fn* is a trivial wrapper, return the callee name; else None."""
+    import ast as _ast
+
+    stmts = fn.body
+    # Allow a leading docstring.
+    if (
+        stmts
+        and isinstance(stmts[0], _ast.Expr)
+        and isinstance(stmts[0].value, _ast.Constant)
+        and isinstance(stmts[0].value.value, str)
+    ):
+        stmts = stmts[1:]
+
+    if len(stmts) != 1:
+        return None
+    stmt = stmts[0]
+    if not isinstance(stmt, _ast.Return):
+        return None
+    if not isinstance(stmt.value, _ast.Call):
+        return None
+
+    call = stmt.value
+    # Callee name
+    func = call.func
+    if isinstance(func, _ast.Name):
+        callee = func.id
+    elif isinstance(func, _ast.Attribute):
+        callee = func.attr
+    else:
+        return None
+
+    # Gather formal parameter names.
+    params: set[str] = set()
+    for arg in fn.args.args + fn.args.posonlyargs + fn.args.kwonlyargs:
+        params.add(arg.arg)
+    if fn.args.vararg:
+        params.add(fn.args.vararg.arg)
+    if fn.args.kwarg:
+        params.add(fn.args.kwarg.arg)
+
+    # Gather arguments passed to callee.
+    passed: set[str] = set()
+    has_starargs = False
+    has_kwargs = False
+    for arg in call.args:
+        if isinstance(arg, _ast.Starred):
+            if isinstance(arg.value, _ast.Name):
+                passed.add(arg.value.id)
+            has_starargs = True
+        elif isinstance(arg, _ast.Name):
+            passed.add(arg.id)
+        else:
+            return None  # literal or expression — not a pure passthrough
+    for kw in call.keywords:
+        if kw.arg is None:
+            # **kwargs unpacking
+            if isinstance(kw.value, _ast.Name):
+                passed.add(kw.value.id)
+            has_kwargs = True
+        elif isinstance(kw.value, _ast.Name):
+            passed.add(kw.value.id)
+        else:
+            return None  # literal value — not a pure passthrough
+
+    # All passed names must be a subset of the declared parameters.
+    if not passed.issubset(params):
+        return None
+    # All parameters must be forwarded.
+    if passed != params:
+        return None
+
+    return callee
+
+
+def resolve_trivial_wrapper(
+    name: str,
+    wrappers: "dict[str, str]",
+    *,
+    max_depth: int = 20,
+) -> "str | None":
+    """Transitively resolve *name* through the *wrappers* map.
+
+    Returns the terminal non-wrapper callee, or ``None`` if *name* is
+    not a wrapper or if a cycle is detected.
+    """
+    if name not in wrappers:
+        return None
+    seen: set[str] = set()
+    current = name
+    for _ in range(max_depth):
+        seen.add(current)
+        nxt = wrappers.get(current)
+        if nxt is None:
+            return current
+        if nxt in seen:
+            return None  # cycle
+        current = nxt
+    return None  # exceeded max depth — treat as cycle
 
 
 def _get_static_cache_class():

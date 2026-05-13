@@ -8,15 +8,61 @@ The README spec is the ceiling we are climbing toward; this module is
 the load-bearing skeleton that the rest of the milestones extend.
 """
 from .labels import Label, Lattice, LabelSet, LEVEL_ORDER, level_rank
+from .errors import (
+    FlowwardenError,
+    LabelError,
+    InvalidLabelName,
+    PolicyError,
+    PolicyParseError,
+    PolicyDeniedError,
+    MarkerVerificationError,
+    AttestationVerificationError,
+    ConformanceMismatchError,
+    IncompatibleSpecVersionError,
+    FlowwardenWarning,
+    DeprecationFlowwardenWarning,
+    CalibrationDriftWarning,
+    MarkerPreservationWarning,
+)
 from .tools import tool, ToolSpec, ToolResult, DeclaredLabels, get_tool_registry
-from .runtime import AgentRun, install, FlowViolation, redact_value
+from .runtime import AgentRun, install, guard, FlowViolation, redact_value
 from .sidechannel import Sidechannel, MarkerSpan, embed_markers, parse_markers, extract_all_spans
-from .provenance.graph import ProvenanceGraph, ProvenanceNode, ProvenanceEdge
-from .policy import parse_policy, Policy, Rule, Decision, TemporalRule, EventPredicate
+from .provenance.graph import ProvenanceGraph, ProvenanceNode, ProvenanceEdge, ByteRangeIndex
+from .provenance.store import (
+    ContentMismatchError,
+    DAGInvariantError,
+    FilesystemBackend,
+    InMemoryBackend,
+    ObjectNotFoundError,
+    PROVENANCE_GRAPH_SCHEMA_VERSION,
+    PROVENANCE_STORE_FORMAT_VERSION,
+    ProvenanceStore,
+    SchemaValidationError,
+    canonical_object,
+    load_schema,
+    object_cid,
+    validate_invariants,
+)
+from .policy import (
+    parse_policy,
+    Policy,
+    Rule,
+    Decision,
+    TemporalRule,
+    EventPredicate,
+    POLICY_URI_RE,
+    POLICY_URI_SHORT_LEN,
+    normalise_policy_source,
+    policy_content_uri,
+    policy_content_uri_from_path,
+    parse_policy_content_uri,
+)
+from .policy_uri import policy_version_string
 from .provenance.attestation import (
     ProvenanceAttestation,
     sign_attestation,
     verify_attestation,
+    validate_cyclonedx_bom,
 )
 from .runlog import RunLog, ExplainSelector, render_explain, RunLogReader, iter_runlog_events
 from .embedding import (
@@ -32,6 +78,9 @@ from .embedding import (
     get_default_backend,
     set_default_backend,
     IDF_DEFAULT_THRESHOLD,
+    OpenAIEmbeddingBackend,
+    SentenceTransformerBackend,
+    make_backend,
 )
 from .calibration import (
     CalibrationPoint,
@@ -49,6 +98,20 @@ from .calibration import (
     stratified_sweep,
     KindThresholdMap,
     fit_kind_thresholds,
+    # Step 278 additions
+    CALIBRATION_SCHEMA_VERSION,
+    TaskThresholdMap,
+    fit_task_thresholds,
+    CalibrationFileVersionError,
+    CalibrationFile,
+    write_calibration_file,
+    read_calibration_file,
+    ThresholdCI,
+    bootstrap_threshold_ci,
+    bootstrap_task_threshold_cis,
+    CrossValFold,
+    RecalibrateResult,
+    recalibrate,
 )
 from .visualize import (
     to_dot,
@@ -95,6 +158,14 @@ from .regression import (
     analyze as analyze_regression,
     to_markdown as regression_to_markdown,
     to_json as regression_to_json,
+    # Step 282 additions: decision-level diff
+    DecisionRecord,
+    DecisionDiff,
+    ChangedDecision,
+    compare_runs,
+    compare_run_files,
+    diff_to_json as decision_diff_to_json,
+    diff_to_markdown as decision_diff_to_markdown,
 )
 from .transparency import (
     MerkleTree,
@@ -154,6 +225,63 @@ from .pq_signing import (
     is_real_mldsa_available,
     MlDsaKeyPair,
 )
+from .coverage import LabelCoverage, compute_label_coverage
+# Step 282: canonical-JSON encoding surface
+from .canonical import (
+    canonical_attestation,
+    canonical_epoch_seconds,
+    canonical_json_dumps,
+    canonical_json_loads,
+    canonical_label,
+    canonical_label_set,
+    canonical_marker_span,
+    canonical_policy,
+    canonical_rfc3339,
+    float_to_ppm,
+    ppm_to_float,
+    to_canonical_dict,
+    to_canonical_json,
+)
+# Step 282: Rekor transparency-log surface
+from .rekor import (
+    RekorInclusionProof,
+    RekorLogEntry,
+    format_hashedrekord_entry,
+    verify_rekor_anchor,
+    verify_rekor_inclusion_math,
+    anchor_to_rekor,
+    REKOR_PUBLIC_URL,
+)
+# Step 282: audit-pack surface
+from .audit_pack import (
+    AuditPackResult,
+    MissingAttestationError,
+    create_audit_pack,
+    open_audit_pack,
+    verify_audit_pack,
+)
+# Step 282: spec surface
+from .spec import (
+    BundleValidationError,
+    validate_bundle,
+)
+# Step 282: comet_sigma L1 surface
+from .comet_sigma.l1_runtime import RuntimeTemporalBasisEmitter
+from .comet_sigma.l1_runtime_store import L1EmissionStore
+from .comet_sigma.l1_runtime_projection import TemporalProjection, STANDARD_WINDOWS
+from .comet_sigma.l1_runtime_projection import BASE_FEATURE_NAMES
+# Step 282: MCP server shim
+from .adapters.mcp import MCPServerShim
+
+
+def get_logger(name: "Optional[str]" = None) -> "logging.Logger":
+    """Return a ``logging.Logger`` for *name* (default: ``"flowwarden"``).
+
+    Thin wrapper over :func:`logging.getLogger` so callers can use the
+    flowwarden namespace without importing :mod:`logging` directly.
+    """
+    import logging as _logging
+    return _logging.getLogger(name if name is not None else "flowwarden")
 
 
 def starter_policy_path():
@@ -169,12 +297,56 @@ def load_starter_policy() -> "Policy":
     """Parse and return the bundled starter policy."""
     return parse_policy(starter_policy_path().read_text(encoding="utf-8"))
 
+
+# SPEC_API — frozenset of names guaranteed by the wire-format spec.
+SPEC_API: frozenset = frozenset([
+    "Decision",
+    "EventPredicate",
+    "Label",
+    "LabelSet",
+    "Lattice",
+    "MarkerSpan",
+    "Policy",
+    "ProvenanceAttestation",
+    "ProvenanceEdge",
+    "ProvenanceGraph",
+    "ProvenanceNode",
+    "Rule",
+    "Sidechannel",
+    "TemporalRule",
+    "attestation_digest",
+    "canonical_attestation",
+    "canonical_epoch_seconds",
+    "canonical_json_dumps",
+    "canonical_json_loads",
+    "canonical_label",
+    "canonical_label_set",
+    "canonical_marker_span",
+    "canonical_policy",
+    "canonical_rfc3339",
+    "embed_markers",
+    "float_to_ppm",
+    "parse_markers",
+    "parse_policy",
+    "ppm_to_float",
+    "sign_attestation",
+    "verify_attestation",
+])
+
 __all__ = [
     "Label",
     "Lattice",
     "LabelSet",
-    "LEVEL_ORDER",
-    "level_rank",
+    "FlowwardenError",
+    "LabelError",
+    "InvalidLabelName",
+    "PolicyError",
+    "PolicyParseError",
+    "PolicyDeniedError",
+    "MarkerVerificationError",
+    "AttestationVerificationError",
+    "ConformanceMismatchError",
+    "IncompatibleSpecVersionError",
     "tool",
     "ToolSpec",
     "ToolResult",
@@ -233,6 +405,20 @@ __all__ = [
     "stratified_sweep",
     "KindThresholdMap",
     "fit_kind_thresholds",
+    # Step 278 additions
+    "CALIBRATION_SCHEMA_VERSION",
+    "TaskThresholdMap",
+    "fit_task_thresholds",
+    "CalibrationFileVersionError",
+    "CalibrationFile",
+    "write_calibration_file",
+    "read_calibration_file",
+    "ThresholdCI",
+    "bootstrap_threshold_ci",
+    "bootstrap_task_threshold_cis",
+    "CrossValFold",
+    "RecalibrateResult",
+    "recalibrate",
     "starter_policy_path",
     "load_starter_policy",
     "LLMTrace",
@@ -325,6 +511,76 @@ __all__ = [
     "is_test_stub_enabled",
     "is_real_mldsa_available",
     "MlDsaKeyPair",
+    # Step 281: label coverage metric
+    "LabelCoverage",
+    "compute_label_coverage",
+    # Step 282: new stable surface additions
+    "guard",
+    "ByteRangeIndex",
+    "ContentMismatchError",
+    "DAGInvariantError",
+    "ProvenanceStore",
+    "validate_cyclonedx_bom",
+    "canonical_attestation",
+    "canonical_epoch_seconds",
+    "canonical_json_dumps",
+    "canonical_json_loads",
+    "canonical_label",
+    "canonical_label_set",
+    "canonical_marker_span",
+    "canonical_policy",
+    "canonical_rfc3339",
+    "float_to_ppm",
+    "ppm_to_float",
+    "to_canonical_dict",
+    "to_canonical_json",
+    "RekorInclusionProof",
+    "RekorLogEntry",
+    "format_hashedrekord_entry",
+    "verify_rekor_anchor",
+    "verify_rekor_inclusion_math",
+    "AuditPackResult",
+    "MissingAttestationError",
+    "create_audit_pack",
+    "open_audit_pack",
+    "verify_audit_pack",
+    "BundleValidationError",
+    "validate_bundle",
+    "RuntimeTemporalBasisEmitter",
+    "L1EmissionStore",
+    "TemporalProjection",
+    "STANDARD_WINDOWS",
+    "BASE_FEATURE_NAMES",
+    "OpenAIEmbeddingBackend",
+    "SentenceTransformerBackend",
+    "make_backend",
+    "MCPServerShim",
+    "get_logger",
+    "SPEC_API",
+    "compare_runs",
+    "compare_run_files",
+    "decision_diff_to_json",
+    "decision_diff_to_markdown",
+    "POLICY_URI_RE",
+    "POLICY_URI_SHORT_LEN",
+    "normalise_policy_source",
+    "policy_content_uri",
+    "policy_content_uri_from_path",
+    "parse_policy_content_uri",
 ]
+
+# STABLE_API — the curated, semver-covered tier.  Must match the snapshot.
+# Every name in __all__ that is not in STABLE_API goes to EXPERIMENTAL_API.
+STABLE_API: frozenset = frozenset(__all__)
+
+# EXPERIMENTAL_API — names present in __all__ that carry no semver guarantee.
+# Populated by the snapshot reconciler; starts empty until a deliberate
+# curation pass promotes or demotes names.
+EXPERIMENTAL_API: frozenset = frozenset()
+
+# _LEGACY_EXPORTS — symbols that used to be in __all__ but have been curated
+# out.  Kept here so old import sites still work without triggering a SemVer
+# break.  Maps name -> object.
+_LEGACY_EXPORTS: dict = {}
 
 __version__ = "0.0.1"

@@ -7,8 +7,8 @@ fallback to work with three backends (extended in later steps to five):
 |---------|-------|------------------|-------------|
 | Deterministic hash (default; for tests) | `HashedNGramBackend` | (none — pure Python) | `hashed-ngram` |
 | Token-level TF-IDF | `TokenTfIdfBackend` | (none) | `token-tfidf` |
-| OpenAI Embeddings API | `OpenAIEmbeddingBackend` | `pip install flowwarden[openai]` | `openai` |
-| sentence-transformers | `SentenceTransformerBackend` | `pip install flowwarden[sentence-transformers]` | `sentence-transformers` |
+| OpenAI Embeddings API | `OpenAIEmbeddingBackend` | `pip install openai` (flowwarden has no extras configured) | `openai` |
+| sentence-transformers | `SentenceTransformerBackend` | `pip install sentence-transformers` (flowwarden has no extras configured) | `sentence-transformers` |
 | Concatenation ensemble | `EnsembleBackend` | (none) | `ensemble` |
 
 All five conform to the `flowwarden.embedding.EmbeddingBackend`

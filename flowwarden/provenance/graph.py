@@ -1,12 +1,50 @@
 """Per-run provenance DAG."""
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
-from dataclasses import dataclass, field, asdict
-from typing import Any, Iterable
+from dataclasses import dataclass, field
+from typing import Any, Generic, Iterable, TypeVar
 
 from ..labels import Label, LabelSet
+
+_T = TypeVar("_T")
+
+
+class ByteRangeIndex(Generic[_T]):
+    """O(log n) index from byte offset → list of payloads whose range covers it.
+
+    Parameters
+    ----------
+    items:
+        Iterable of ``((lo, hi), payload)`` pairs where the half-open range
+        ``[lo, hi)`` covers bytes *lo* through *hi-1*.
+    """
+
+    def __init__(self, items: Iterable[tuple[tuple[int, int], _T]]) -> None:
+        entries = list(items)
+        # Sort by (lo, hi) so bisect on lo works.
+        entries.sort(key=lambda e: (e[0][0], e[0][1]))
+        self._ranges: list[tuple[int, int]] = [e[0] for e in entries]
+        self._payloads: list[_T] = [e[1] for e in entries]
+        # Pre-compute sorted start keys for bisect.
+        self._starts: list[int] = [r[0] for r in self._ranges]
+
+    def at(self, offset: int) -> list[_T]:
+        """Return all payloads whose ``[lo, hi)`` range covers *offset*."""
+        # Binary search: find all ranges where lo <= offset.
+        # Then filter out those where hi <= offset (not covering).
+        pos = bisect.bisect_right(self._starts, offset)
+        result: list[_T] = []
+        for i in range(pos):
+            lo, hi = self._ranges[i]
+            if lo <= offset < hi:
+                result.append(self._payloads[i])
+        return result
+
+    def __len__(self) -> int:
+        return len(self._ranges)
 
 
 @dataclass

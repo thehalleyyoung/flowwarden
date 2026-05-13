@@ -43,10 +43,13 @@ from __future__ import annotations
 
 import dataclasses
 import fnmatch
+import hashlib
+import json
 import re
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Any, Iterable
+from pathlib import Path
+from typing import Any, Iterable, Union
 
 from .labels import Label, LabelSet
 
@@ -1269,3 +1272,182 @@ def parse_policy(source: str) -> Policy:
 
 #: Legacy alias — the current parser already tracks positions.
 _parse_policy_legacy = parse_policy
+
+
+# ---------------------------------------------------------------------------
+# Policy content addressing
+# ---------------------------------------------------------------------------
+
+#: Regex that matches a full or short policy content URI.
+#: Shape: ``<name>@sha256:<12-64 lowercase hex chars>``
+POLICY_URI_RE: re.Pattern[str] = re.compile(
+    r"^[A-Za-z0-9_][A-Za-z0-9_.+-]*@sha256:[0-9a-f]{12,64}$"
+)
+
+#: Number of hex digits used for the short form of a policy content URI.
+POLICY_URI_SHORT_LEN: int = 12
+
+#: Valid name characters: word chars, dots, hyphens, plus signs.
+_POLICY_NAME_RE: re.Pattern[str] = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.+-]*$")
+
+
+def normalise_policy_source(source: Union[str, bytes]) -> str:
+    """Return a normalised version of *source* suitable for stable hashing.
+
+    Normalisation removes:
+    * UTF-8 BOM (``\\ufeff``)
+    * Carriage returns (CRLF → LF)
+    * Lines whose stripped content starts with ``#`` (comments)
+    * Trailing whitespace on every remaining line
+    * Runs of blank lines (collapsed to a single blank line)
+
+    The result is a string with a single trailing newline.  Two sources
+    that differ only in comments, blank lines, CRLF line-endings, or a
+    leading BOM will produce identical output.
+    """
+    if isinstance(source, (bytes, bytearray)):
+        source = source.decode("utf-8", errors="replace")
+    source = source.lstrip("\ufeff")
+    source = source.replace("\r\n", "\n").replace("\r", "\n")
+    lines = source.splitlines()
+    out: list[str] = []
+    prev_blank = True  # suppress leading blanks
+    for line in lines:
+        stripped = line.rstrip()
+        if stripped.lstrip().startswith("#"):
+            continue
+        if stripped == "":
+            if not prev_blank:
+                out.append("")
+            prev_blank = True
+        else:
+            out.append(stripped)
+            prev_blank = False
+    # Remove trailing blank lines.
+    while out and out[-1] == "":
+        out.pop()
+    return "\n".join(out) + "\n" if out else ""
+
+
+def _canonical_policy_text(policy: "Policy") -> str:
+    """Serialize *policy* to a deterministic canonical text for hashing.
+
+    This strips source-position metadata (``raw``, ``line``) and serializes
+    the semantic AST as canonical JSON so that any two ``Policy`` objects
+    with identical rules/config produce identical digests regardless of the
+    original whitespace or comments in the source.
+    """
+
+    def _rule_dict(r: "Rule") -> dict[str, Any]:
+        d = r.to_dict()
+        d.pop("raw", None)
+        d.pop("line", None)
+        return d
+
+    def _temporal_dict(r: "TemporalRule") -> dict[str, Any]:
+        d = r.to_dict()
+        d.pop("raw", None)
+        d.pop("line", None)
+        return d
+
+    canonical: dict[str, Any] = {
+        "version": policy.version,
+        "rules": [_rule_dict(r) for r in policy.rules],
+        "config": [c.to_dict() for c in policy.config],
+        "temporal_rules": [_temporal_dict(r) for r in policy.temporal_rules],
+    }
+    return json.dumps(canonical, sort_keys=True, separators=(",", ":"))
+
+
+def policy_content_uri(
+    source: Union[str, bytes, "Policy"],
+    *,
+    name: str = "policy.fw",
+    short: bool = False,
+) -> str:
+    """Return a stable content-addressing URI for *source*.
+
+    The URI has the form ``<name>@sha256:<hex>`` where *hex* is 64 lowercase
+    hex digits (or ``POLICY_URI_SHORT_LEN`` digits when ``short=True``).
+
+    The digest is **stable** under comments, whitespace changes, CRLF line
+    endings, and a leading BOM.  Semantic changes (different rules, labels,
+    thresholds) produce a different digest.
+
+    *source* may be:
+    * a ``str`` or ``bytes`` policy source — will be parsed if possible;
+    * a :class:`Policy` object — its AST is serialized directly.
+
+    Raises :class:`ValueError` if *name* is empty, contains whitespace, or
+    contains ``@``.
+    """
+    if not name:
+        raise ValueError("policy name must not be empty")
+    if not _POLICY_NAME_RE.match(name):
+        raise ValueError(
+            f"policy name {name!r} contains invalid characters; "
+            "use only word chars, dots, hyphens, and plus signs"
+        )
+
+    if isinstance(source, Policy):
+        canonical = _canonical_policy_text(source)
+    elif isinstance(source, (bytes, bytearray)):
+        text = source.decode("utf-8", errors="replace")
+        canonical = _policy_canonical_from_text(text)
+    else:
+        canonical = _policy_canonical_from_text(source)
+
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    if short:
+        digest = digest[:POLICY_URI_SHORT_LEN]
+    return f"{name}@sha256:{digest}"
+
+
+def _policy_canonical_from_text(source: str) -> str:
+    """Try to parse *source* and return canonical JSON; fall back to normalised text."""
+    # Strip BOM and normalize line endings before parsing so the parser
+    # sees clean input, making the canonical form BOM- and CRLF-independent.
+    clean = source.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    try:
+        policy = parse_policy(clean)
+        return _canonical_policy_text(policy)
+    except Exception:
+        return normalise_policy_source(clean)
+
+
+def policy_content_uri_from_path(path: Union[str, "Path"]) -> str:
+    """Read the file at *path* and return its content URI.
+
+    The name component of the URI is the file's basename (e.g. ``starter.fw``).
+    """
+    p = Path(path)
+    content = p.read_text(encoding="utf-8")
+    return policy_content_uri(content, name=p.name)
+
+
+def parse_policy_content_uri(uri: str) -> tuple[str, str]:
+    """Parse a policy content URI and return ``(name, hex_digest)``.
+
+    Raises :class:`ValueError` if *uri* is not a well-formed policy content URI
+    (wrong prefix, wrong hash algorithm, or non-hex digest characters).
+    """
+    if not POLICY_URI_RE.match(uri):
+        # Diagnose the error for helpful messages.
+        if "@sha256:" not in uri:
+            raise ValueError(
+                f"not a policy content URI (expected '<name>@sha256:<hex>'): {uri!r}"
+            )
+        algo_part = uri.split("@", 1)[1]
+        if not algo_part.startswith("sha256:"):
+            raise ValueError(
+                f"unsupported hash algorithm in policy URI (only sha256 is supported): {uri!r}"
+            )
+        hex_part = algo_part[len("sha256:"):]
+        if not all(c in "0123456789abcdef" for c in hex_part):
+            raise ValueError(
+                f"policy content URI digest contains non-hex characters: {uri!r}"
+            )
+        raise ValueError(f"malformed policy content URI: {uri!r}")
+    name, rest = uri.split("@", 1)
+    hex_digest = rest[len("sha256:"):]
+    return name, hex_digest

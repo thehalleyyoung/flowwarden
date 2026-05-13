@@ -61,9 +61,10 @@ class ProvenanceAttestation:
     signature_chain: list[dict[str, Any]] = field(default_factory=list)
     sidechannel_calibration: dict[str, Any] = field(default_factory=dict)
     hybrid_signatures: list[dict[str, Any]] = field(default_factory=list)
+    label_coverage: dict[str, Any] = field(default_factory=dict)
 
     def body(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "schema": self.schema,
             "run_id": self.run_id,
             "response_hash": self.response_hash,
@@ -73,6 +74,9 @@ class ProvenanceAttestation:
             "policy_decisions": self.policy_decisions,
             "signer": self.signer,
         }
+        if self.label_coverage:
+            out["label_coverage"] = self.label_coverage
+        return out
 
     def to_json(self) -> dict[str, Any]:
         out: dict[str, Any] = {**self.body(), "sig": self.sig}
@@ -80,6 +84,7 @@ class ProvenanceAttestation:
             out["signature_chain"] = list(self.signature_chain)
         if self.hybrid_signatures:
             out["hybrid_signatures"] = list(self.hybrid_signatures)
+        # label_coverage already included via body() when non-empty
         return out
 
     # ------------------------------------------------------------------
@@ -234,6 +239,7 @@ def attestation_from_json(body: dict[str, Any]) -> ProvenanceAttestation:
         schema=body.get("schema", _SCHEMA),
         signature_chain=list(body.get("signature_chain", [])),
         hybrid_signatures=list(body.get("hybrid_signatures", [])),
+        label_coverage=dict(body.get("label_coverage", {})),
     )
 
 

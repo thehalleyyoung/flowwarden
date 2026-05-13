@@ -15,11 +15,16 @@ error. F1 and precision-at-recall-floor reads are exact.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
-from dataclasses import dataclass
+import os
+import random
+import tempfile
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable, Mapping
+from typing import Iterable, Mapping, Any
 
 from .embedding import (
     EmbeddingBackend,
@@ -402,6 +407,20 @@ __all__ = [
     "stratified_sweep",
     "KindThresholdMap",
     "fit_kind_thresholds",
+    # Step 278 — task-level calibration, versioned files, bootstrap CI
+    "CALIBRATION_SCHEMA_VERSION",
+    "TaskThresholdMap",
+    "fit_task_thresholds",
+    "CalibrationFileVersionError",
+    "CalibrationFile",
+    "write_calibration_file",
+    "read_calibration_file",
+    "ThresholdCI",
+    "bootstrap_threshold_ci",
+    "bootstrap_task_threshold_cis",
+    "CrossValFold",
+    "RecalibrateResult",
+    "recalibrate",
 ]
 
 
@@ -696,3 +715,731 @@ def fit_kind_thresholds(
         if thr is not None:
             per_kind[k] = thr
     return KindThresholdMap(per_kind=per_kind, fallback=fallback)
+
+
+# ---------------------------------------------------------------------------
+# Step 278 — task-level calibration, versioned CalibrationFile, bootstrap CI
+# ---------------------------------------------------------------------------
+
+CALIBRATION_SCHEMA_VERSION = "1.0"
+
+
+def _task_for_row(row: dict) -> str:
+    """Return the task name for a corpus row.
+
+    Uses the ``task`` field preferentially, falling back to ``kind``
+    for legacy corpora that only carry ``kind``.
+    """
+    return row.get("task") or row.get("kind") or "unknown"
+
+
+@dataclass(frozen=True)
+class _TaskRowScore:
+    """Like :class:`_RowScore` but keyed on ``task`` rather than ``kind``."""
+
+    row_id: str
+    task: str
+    should_recover: bool
+    max_similarity: float
+
+
+def _score_row_with_task(row: dict, backend: "EmbeddingBackend") -> _TaskRowScore:
+    """Score a single corpus row and attach the task name."""
+    sc = Sidechannel()
+    sid = sc.reserve_id()
+    sc.register(
+        MarkerSpan(id=sid, labels=LabelSet({Label(row["label"])}), body=row["tool_output"])
+    )
+    sentences = split_sentences(row["rewrite"])
+    if not sentences:
+        return _TaskRowScore(
+            row_id=row["id"],
+            task=_task_for_row(row),
+            should_recover=bool(row["should_recover"]),
+            max_similarity=0.0,
+        )
+    body_vec = backend.embed(row["tool_output"])
+    sent_vecs = [backend.embed(s) for s, _, _ in sentences]
+    if not any(body_vec):
+        max_sim = 0.0
+    else:
+        max_sim = max((cosine(body_vec, sv) for sv in sent_vecs), default=0.0)
+    return _TaskRowScore(
+        row_id=row["id"],
+        task=_task_for_row(row),
+        should_recover=bool(row["should_recover"]),
+        max_similarity=max_sim,
+    )
+
+
+@dataclass(frozen=True)
+class TaskThresholdMap:
+    """Per-task threshold table with a global fallback.
+
+    Similar to :class:`KindThresholdMap` but keyed on the ``task``
+    field (falling back to ``kind`` for legacy corpora).  Unknown
+    tasks fall through to :attr:`fallback`.
+    """
+
+    per_task: Mapping[str, float]
+    fallback: float
+
+    def threshold_for(self, task: str | None) -> float:
+        """Return the threshold for ``task``, or :attr:`fallback`."""
+        if task is None:
+            return self.fallback
+        return self.per_task.get(task, self.fallback)
+
+    def to_dict(self) -> dict:
+        return {
+            "per_task": dict(
+                sorted((k, round(v, 6)) for k, v in self.per_task.items())
+            ),
+            "fallback": round(self.fallback, 6),
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "TaskThresholdMap":
+        per_task = d.get("per_task", {})
+        fallback = d.get("fallback", 0.0)
+        for k, v in per_task.items():
+            if not (0.0 <= v <= 1.0):
+                raise ValueError(
+                    f"threshold {v!r} for task {k!r} outside [0,1]"
+                )
+        if not (0.0 <= fallback <= 1.0):
+            raise ValueError(f"fallback threshold {fallback!r} outside [0,1]")
+        return cls(per_task=dict(per_task), fallback=fallback)
+
+
+def _build_task_report(
+    filtered: list[_TaskRowScore],
+    grid: list[float],
+    backend_name: str,
+) -> CalibrationReport:
+    """Build a CalibrationReport from task-scored rows and a shared grid."""
+    thr_list = sorted(set(round(t, 6) for t in grid))
+    points: list[CalibrationPoint] = []
+    for thr in thr_list:
+        tp = fp = fn = tn = 0
+        for s in filtered:
+            recovered = s.max_similarity >= thr
+            if s.should_recover and recovered:
+                tp += 1
+            elif s.should_recover and not recovered:
+                fn += 1
+            elif not s.should_recover and recovered:
+                fp += 1
+            else:
+                tn += 1
+        points.append(CalibrationPoint(threshold=thr, tp=tp, fp=fp, fn=fn, tn=tn))
+    return CalibrationReport(
+        backend_name=backend_name,
+        points=tuple(points),
+        n_rows=len(filtered),
+    )
+
+
+def fit_task_thresholds(
+    corpus: Iterable[dict],
+    *,
+    backend: "EmbeddingBackend | None" = None,
+    target_recall: float = 0.92,
+    cost: "CostModel | None" = None,
+) -> TaskThresholdMap:
+    """Recommend a threshold per task plus a global fallback.
+
+    Rows carrying a ``task`` field are grouped by that field; rows
+    without ``task`` fall back to the ``kind`` field for compatibility
+    with older corpora.
+
+    Tasks with zero positive examples (where the recall rule is
+    undefined) are omitted from ``per_task`` and callers fall through
+    to ``fallback`` via :meth:`TaskThresholdMap.threshold_for`.
+    """
+    if not 0.0 <= target_recall <= 1.0:
+        raise ValueError(f"target_recall must be in [0,1], got {target_recall}")
+    rows = list(corpus)
+    bk = backend if backend is not None else get_default_backend()
+    bk_name = getattr(bk, "name", bk.__class__.__name__)
+    scores = [_score_row_with_task(r, bk) for r in rows]
+    grid = _candidate_thresholds(scores)  # type: ignore[arg-type]
+
+    def _pick(rep: CalibrationReport) -> float | None:
+        if not rep.points:
+            return None
+        if cost is not None:
+            best = min(rep.points, key=lambda p: (cost.total(p), p.threshold))
+            return best.threshold
+        pt = rep.best_for_recall(target_recall)
+        return None if pt is None else pt.threshold
+
+    overall_report = _build_task_report(scores, grid, bk_name)
+    fallback = _pick(overall_report)
+    if fallback is None:
+        fallback = 0.0
+
+    per_task: dict[str, float] = {}
+    tasks = sorted({s.task for s in scores})
+    for task in tasks:
+        sub = [s for s in scores if s.task == task]
+        has_positives = any(s.should_recover for s in sub)
+        if not has_positives:
+            continue
+        rep = _build_task_report(sub, grid, bk_name)
+        thr = _pick(rep)
+        if thr is not None:
+            per_task[task] = thr
+    return TaskThresholdMap(per_task=per_task, fallback=fallback)
+
+
+# ---------------------------------------------------------------------------
+# CalibrationFile — versioned JSON persistence
+# ---------------------------------------------------------------------------
+
+
+class CalibrationFileVersionError(Exception):
+    """Raised when a calibration file's schema version is not supported."""
+
+
+@dataclass
+class CalibrationFile:
+    """Parsed contents of a versioned calibration file.
+
+    Produced by :func:`write_calibration_file` and
+    :func:`read_calibration_file`.
+    """
+
+    schema_version: str
+    thresholds: TaskThresholdMap
+    target_recall: float | None = None
+    cost_model: dict | None = None
+    notes: str | None = None
+    corpus_sha256: str | None = None
+    corpus_n_rows: int | None = None
+    created_at: str | None = None
+    theta_ci: dict | None = None
+    backend: str | None = None
+
+
+def write_calibration_file(
+    path: "Path | str",
+    thresholds: TaskThresholdMap,
+    *,
+    backend: str | None = None,
+    target_recall: float | None = None,
+    corpus_path: "Path | str | None" = None,
+    cost_model: "CostModel | dict | None" = None,
+    notes: str | None = None,
+    theta_ci: dict | None = None,
+) -> CalibrationFile:
+    """Write ``thresholds`` to a versioned JSON calibration file.
+
+    The write is atomic (write-to-tmp then rename) so concurrent
+    readers never see a partial file.  Returns the in-memory
+    :class:`CalibrationFile` corresponding to what was written.
+    """
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    corpus_sha256: str | None = None
+    corpus_n_rows: int | None = None
+    if corpus_path is not None:
+        p = Path(corpus_path)
+        raw = p.read_bytes()
+        corpus_sha256 = hashlib.sha256(raw).hexdigest()
+        corpus_n_rows = sum(1 for line in raw.decode("utf-8").splitlines() if line.strip())
+
+    cost_dict: dict | None = None
+    if cost_model is not None:
+        if isinstance(cost_model, CostModel):
+            cost_dict = cost_model.to_dict()
+        else:
+            cost_dict = dict(cost_model)
+
+    payload: dict[str, Any] = {
+        "created_at": now,
+        "schema_version": CALIBRATION_SCHEMA_VERSION,
+        "thresholds": thresholds.to_dict(),
+    }
+    if backend is not None:
+        payload["backend"] = backend
+    if cost_dict is not None:
+        payload["cost_model"] = cost_dict
+    if corpus_sha256 is not None:
+        payload["corpus_n_rows"] = corpus_n_rows
+        payload["corpus_sha256"] = corpus_sha256
+    if notes is not None:
+        payload["notes"] = notes
+    if target_recall is not None:
+        payload["target_recall"] = target_recall
+    if theta_ci is not None:
+        payload["theta_ci"] = {
+            "fallback": theta_ci["fallback"].to_dict(),
+            "per_task": {k: v.to_dict() for k, v in theta_ci["per_task"].items()},
+        }
+
+    # Sort keys for determinism and human-readable diffs.
+    payload = dict(sorted(payload.items()))
+
+    dest = Path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        tmp.rename(dest)
+    except Exception:
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
+        raise
+
+    return CalibrationFile(
+        schema_version=CALIBRATION_SCHEMA_VERSION,
+        thresholds=thresholds,
+        target_recall=target_recall,
+        cost_model=cost_dict,
+        notes=notes,
+        corpus_sha256=corpus_sha256,
+        corpus_n_rows=corpus_n_rows,
+        created_at=now,
+        theta_ci=theta_ci,
+        backend=backend,
+    )
+
+
+def read_calibration_file(path: "Path | str") -> CalibrationFile:
+    """Load a calibration file written by :func:`write_calibration_file`.
+
+    Raises :class:`CalibrationFileVersionError` if the schema version
+    is not :data:`CALIBRATION_SCHEMA_VERSION`.  Raises
+    :class:`ValueError` if the ``thresholds`` block is malformed.
+    Raises :class:`FileNotFoundError` if the path does not exist.
+    """
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"calibration file not found: {p}")
+    payload = json.loads(p.read_text(encoding="utf-8"))
+    found_version = payload.get("schema_version")
+    if found_version != CALIBRATION_SCHEMA_VERSION:
+        raise CalibrationFileVersionError(
+            f"unsupported calibration file schema version {found_version!r}; "
+            f"expected {CALIBRATION_SCHEMA_VERSION!r}"
+        )
+    raw_thresholds = payload.get("thresholds")
+    if not isinstance(raw_thresholds, dict):
+        raise ValueError(
+            f"calibration file 'thresholds' must be a JSON object, "
+            f"got {type(raw_thresholds).__name__}"
+        )
+    thresholds = TaskThresholdMap.from_dict(raw_thresholds)
+
+    theta_ci: dict | None = None
+    if "theta_ci" in payload:
+        raw_ci = payload["theta_ci"]
+        fallback_ci = ThresholdCI.from_dict(raw_ci["fallback"])
+        per_task_ci = {k: ThresholdCI.from_dict(v) for k, v in raw_ci.get("per_task", {}).items()}
+        theta_ci = {"fallback": fallback_ci, "per_task": per_task_ci}
+
+    return CalibrationFile(
+        schema_version=found_version,
+        thresholds=thresholds,
+        target_recall=payload.get("target_recall"),
+        cost_model=payload.get("cost_model"),
+        notes=payload.get("notes"),
+        corpus_sha256=payload.get("corpus_sha256"),
+        corpus_n_rows=payload.get("corpus_n_rows"),
+        created_at=payload.get("created_at"),
+        theta_ci=theta_ci,
+        backend=payload.get("backend"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# ThresholdCI — bootstrap confidence intervals on θ
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ThresholdCI:
+    """Percentile-bootstrap confidence interval for a calibrated threshold.
+
+    Invariants (enforced in ``__post_init__``):
+
+    * ``0 ≤ lower ≤ point ≤ upper ≤ 1``
+    * ``0 < level < 1``
+    * ``n_resamples ≥ 0``
+    """
+
+    lower: float
+    point: float
+    upper: float
+    level: float
+    n_resamples: int
+    method: str = "percentile-bootstrap"
+
+    def __post_init__(self) -> None:
+        if not (0.0 <= self.lower <= self.point <= self.upper <= 1.0):
+            raise ValueError(
+                f"ThresholdCI invariant violated: "
+                f"0 ≤ lower({self.lower}) ≤ point({self.point}) "
+                f"≤ upper({self.upper}) ≤ 1 must hold"
+            )
+        if not (0.0 < self.level < 1.0):
+            raise ValueError(
+                f"ThresholdCI level must be in (0,1), got {self.level}"
+            )
+        if self.n_resamples < 0:
+            raise ValueError(
+                f"ThresholdCI n_resamples must be ≥ 0, got {self.n_resamples}"
+            )
+
+    def to_dict(self) -> dict:
+        return {
+            "lower": round(self.lower, 6),
+            "method": self.method,
+            "n_resamples": self.n_resamples,
+            "level": self.level,
+            "point": round(self.point, 6),
+            "upper": round(self.upper, 6),
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "ThresholdCI":
+        required = {"lower", "point", "upper", "level", "n_resamples"}
+        missing = required - set(d)
+        if missing:
+            raise ValueError(
+                f"ThresholdCI.from_dict: missing fields {sorted(missing)}"
+            )
+        return cls(
+            lower=float(d["lower"]),
+            point=float(d["point"]),
+            upper=float(d["upper"]),
+            level=float(d["level"]),
+            n_resamples=int(d["n_resamples"]),
+            method=d.get("method", "percentile-bootstrap"),
+        )
+
+
+def _fit_threshold_on_rows(
+    rows: list[dict],
+    *,
+    backend: "EmbeddingBackend",
+    target_recall: float = 0.92,
+    cost: "CostModel | None" = None,
+) -> float:
+    """Fit a threshold on ``rows``.  Returns a value in [0, 1]."""
+    if not rows:
+        return 0.0
+    try:
+        if cost is not None:
+            thr, _ = min_cost_threshold(rows, cost, backend=backend)
+        else:
+            thr, _ = recommend_threshold(rows, target_recall=target_recall, backend=backend)
+        return thr
+    except ValueError:
+        rep = sweep(rows, backend=backend)
+        if rep.points:
+            return rep.best_f1.threshold
+        return 0.0
+
+
+def bootstrap_threshold_ci(
+    rows: list[dict],
+    *,
+    target_recall: float = 0.92,
+    n_resamples: int = 200,
+    seed: int = 42,
+    level: float = 0.95,
+    cost: "CostModel | None" = None,
+    backend: "EmbeddingBackend | None" = None,
+) -> ThresholdCI:
+    """Compute a percentile-bootstrap CI for the calibrated threshold.
+
+    The ``point`` estimate is the threshold fitted on the full
+    ``rows`` corpus (deterministic, seed-independent).  The bounds
+    are the ``alpha/2`` and ``1 - alpha/2`` percentiles of ``n_resamples``
+    bootstrap resamples.
+
+    Raises ``ValueError`` for invalid inputs or an empty corpus.
+    """
+    if not rows:
+        raise ValueError("bootstrap_threshold_ci: rows must be non-empty")
+    if cost is None and not (0.0 <= target_recall <= 1.0):
+        raise ValueError(f"target_recall must be in [0,1], got {target_recall}")
+    if not (0.0 < level < 1.0):
+        raise ValueError(f"level must be in (0,1), got {level}")
+    if n_resamples <= 0:
+        raise ValueError(f"n_resamples must be > 0, got {n_resamples}")
+
+    bk = backend if backend is not None else get_default_backend()
+
+    point_thr = _fit_threshold_on_rows(
+        rows, backend=bk, target_recall=target_recall, cost=cost
+    )
+
+    rng = random.Random(seed)
+    boot_thresholds: list[float] = []
+    for _ in range(n_resamples):
+        sample = [rng.choice(rows) for _ in range(len(rows))]
+        thr = _fit_threshold_on_rows(
+            sample, backend=bk, target_recall=target_recall, cost=cost
+        )
+        boot_thresholds.append(thr)
+
+    boot_thresholds.sort()
+    alpha = 1.0 - level
+    lo_idx = min(int(n_resamples * alpha / 2), n_resamples - 1)
+    hi_idx = min(int(n_resamples * (1.0 - alpha / 2)), n_resamples - 1)
+    # Clamp to [0, 1]: cosine thresholds below 0 are equivalent to "always detect".
+    lower = max(0.0, min(boot_thresholds[lo_idx], point_thr))
+    upper = min(1.0, max(boot_thresholds[hi_idx], point_thr))
+
+    return ThresholdCI(
+        lower=lower,
+        point=point_thr,
+        upper=upper,
+        level=level,
+        n_resamples=n_resamples,
+    )
+
+
+def bootstrap_task_threshold_cis(
+    rows: list[dict],
+    *,
+    target_recall: float = 0.92,
+    n_resamples: int = 200,
+    seed: int = 42,
+    level: float = 0.95,
+    backend: "EmbeddingBackend | None" = None,
+) -> dict:
+    """Return per-task and fallback bootstrap CIs.
+
+    Returns ``{"per_task": {task: ThresholdCI, ...}, "fallback": ThresholdCI}``.
+    Tasks are a subset of the keys in
+    :func:`fit_task_thresholds(rows) <fit_task_thresholds>`.
+    """
+    bk = backend if backend is not None else get_default_backend()
+    m = fit_task_thresholds(rows, target_recall=target_recall, backend=bk)
+
+    # Derive per-task seeds deterministically from the caller's seed.
+    rng = random.Random(seed)
+    sorted_tasks = sorted(m.per_task.keys())
+    task_seeds = {task: rng.randrange(0, 2 ** 31) for task in sorted_tasks}
+
+    per_task_cis: dict[str, ThresholdCI] = {}
+    for task in sorted_tasks:
+        task_rows = [r for r in rows if _task_for_row(r) == task]
+        if task_rows:
+            ci = bootstrap_threshold_ci(
+                task_rows,
+                target_recall=target_recall,
+                n_resamples=n_resamples,
+                seed=task_seeds[task],
+                level=level,
+                backend=bk,
+            )
+            per_task_cis[task] = ci
+
+    fallback_ci = bootstrap_threshold_ci(
+        rows,
+        target_recall=target_recall,
+        n_resamples=n_resamples,
+        seed=seed,
+        level=level,
+        backend=bk,
+    )
+    return {"per_task": per_task_cis, "fallback": fallback_ci}
+
+
+# ---------------------------------------------------------------------------
+# Cross-validation recalibration
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class CrossValFold:
+    """Metrics for a single fold in a k-fold cross-validation run."""
+
+    fold_index: int
+    n_train: int
+    n_test: int
+    threshold: float
+    recall: float
+    precision: float
+    f1: float
+
+    def to_dict(self) -> dict:
+        return {
+            "fold_index": self.fold_index,
+            "n_train": self.n_train,
+            "n_test": self.n_test,
+            "threshold": round(self.threshold, 6),
+            "recall": round(self.recall, 4),
+            "precision": round(self.precision, 4),
+            "f1": round(self.f1, 4),
+        }
+
+
+@dataclass
+class RecalibrateResult:
+    """Result of a :func:`recalibrate` run."""
+
+    task: str
+    theta: float
+    theta_ci: ThresholdCI
+    folds: int
+    fold_results: list[CrossValFold]
+    calibration_file: "CalibrationFile | None" = None
+
+    def to_dict(self) -> dict:
+        d: dict[str, Any] = {
+            "task": self.task,
+            "theta": round(self.theta, 6),
+            "theta_ci": self.theta_ci.to_dict(),
+            "folds": self.folds,
+            "fold_results": [f.to_dict() for f in self.fold_results],
+        }
+        return d
+
+
+def recalibrate(
+    task: str,
+    corpus: "list[dict] | Path",
+    *,
+    folds: int = 5,
+    target_recall: float = 0.92,
+    calibration_path: "Path | str | None" = None,
+    notes: str | None = None,
+    backend: "EmbeddingBackend | None" = None,
+) -> RecalibrateResult:
+    """K-fold cross-validation recalibration for a named task.
+
+    Filters ``corpus`` to rows belonging to ``task`` (via
+    :func:`_task_for_row`), performs k-fold cross-validation, fits a
+    final threshold on all task rows, and optionally persists to a
+    versioned calibration file at ``calibration_path``.
+
+    Raises ``ValueError`` for invalid ``folds``, ``target_recall``,
+    unknown task, or too few positives for the requested fold count.
+    """
+    if folds < 2:
+        raise ValueError(f"folds must be >= 2, got {folds}")
+    if not (0.0 <= target_recall <= 1.0):
+        raise ValueError(f"target_recall must be in [0,1], got {target_recall}")
+
+    if isinstance(corpus, Path):
+        rows: list[dict] = [
+            json.loads(line)
+            for line in corpus.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+    else:
+        rows = list(corpus)
+
+    task_rows = [r for r in rows if _task_for_row(r) == task]
+    if not task_rows:
+        raise ValueError(
+            f"no corpus rows found for task {task!r}; "
+            f"available tasks: {sorted({_task_for_row(r) for r in rows})}"
+        )
+
+    positives = [r for r in task_rows if r.get("should_recover")]
+    if len(positives) < folds:
+        raise ValueError(
+            f"need at least {folds} positive examples for {folds}-fold CV; "
+            f"got {len(positives)} for task {task!r}"
+        )
+
+    bk = backend if backend is not None else get_default_backend()
+    bk_name = getattr(bk, "name", bk.__class__.__name__)
+
+    fold_results: list[CrossValFold] = []
+    for k in range(folds):
+        test_rows_k = [task_rows[i] for i in range(len(task_rows)) if i % folds == k]
+        train_rows_k = [task_rows[i] for i in range(len(task_rows)) if i % folds != k]
+
+        thr_k = _fit_threshold_on_rows(
+            train_rows_k, backend=bk, target_recall=target_recall
+        )
+
+        test_scores = [_score_row_with_task(r, bk) for r in test_rows_k]
+        tp = fp = fn = tn = 0
+        for s in test_scores:
+            recovered = s.max_similarity >= thr_k
+            if s.should_recover and recovered:
+                tp += 1
+            elif s.should_recover and not recovered:
+                fn += 1
+            elif not s.should_recover and recovered:
+                fp += 1
+            else:
+                tn += 1
+
+        pos = tp + fn
+        pred_pos = tp + fp
+        recall_k = tp / pos if pos else 0.0
+        precision_k = tp / pred_pos if pred_pos else 0.0
+        f1_k = (
+            2.0 * precision_k * recall_k / (precision_k + recall_k)
+            if (precision_k + recall_k)
+            else 0.0
+        )
+        fold_results.append(
+            CrossValFold(
+                fold_index=k,
+                n_train=len(train_rows_k),
+                n_test=len(test_rows_k),
+                threshold=thr_k,
+                recall=recall_k,
+                precision=precision_k,
+                f1=f1_k,
+            )
+        )
+
+    theta = _fit_threshold_on_rows(task_rows, backend=bk, target_recall=target_recall)
+
+    # CI from fold thresholds (percentile bootstrap over fold estimates).
+    fold_thrs = sorted(f.threshold for f in fold_results)
+    alpha = 0.05
+    lo_idx = min(int(folds * alpha / 2), folds - 1)
+    hi_idx = min(int(folds * (1.0 - alpha / 2)), folds - 1)
+    ci_lower = min(fold_thrs[lo_idx], theta)
+    ci_upper = max(fold_thrs[hi_idx], theta)
+    theta_ci = ThresholdCI(
+        lower=ci_lower,
+        point=theta,
+        upper=ci_upper,
+        level=0.95,
+        n_resamples=folds,
+    )
+
+    cf: CalibrationFile | None = None
+    if calibration_path is not None:
+        cal_path = Path(calibration_path)
+        existing_per_task: dict[str, float] = {}
+        existing_fallback = 0.0
+        existing_notes = notes
+        if cal_path.exists():
+            try:
+                existing_cf = read_calibration_file(cal_path)
+                existing_per_task = dict(existing_cf.thresholds.per_task)
+                existing_fallback = existing_cf.thresholds.fallback
+                if notes is None:
+                    existing_notes = existing_cf.notes
+            except (CalibrationFileVersionError, ValueError, FileNotFoundError):
+                pass
+        existing_per_task[task] = theta
+        updated_map = TaskThresholdMap(
+            per_task=existing_per_task, fallback=existing_fallback
+        )
+        cf = write_calibration_file(cal_path, updated_map, notes=existing_notes)
+
+    return RecalibrateResult(
+        task=task,
+        theta=theta,
+        theta_ci=theta_ci,
+        folds=folds,
+        fold_results=fold_results,
+        calibration_file=cf,
+    )
+

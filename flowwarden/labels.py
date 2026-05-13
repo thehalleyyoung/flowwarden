@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
 
+from .errors import InvalidLabelName, LabelError, FlowwardenError  # noqa: F401
+
 
 _LEVELS = {
     "public": 0,
@@ -53,6 +55,8 @@ class Label:
     attrs: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
+        if not self.name or not self.name.strip():
+            raise InvalidLabelName(self.name)
         if self.level not in _LEVELS:
             raise ValueError(
                 f"Label level must be one of {sorted(_LEVELS)}, got {self.level!r}"

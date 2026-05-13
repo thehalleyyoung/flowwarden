@@ -1,5 +1,5 @@
 """Provenance subsystem."""
-from .graph import ProvenanceGraph, ProvenanceNode, ProvenanceEdge
+from .graph import ProvenanceGraph, ProvenanceNode, ProvenanceEdge, ByteRangeIndex
 from .attestation import (
     ProvenanceAttestation,
     sign_attestation,
@@ -7,6 +7,7 @@ from .attestation import (
     sign_attestation_ed25519,
     verify_attestation_ed25519,
     attestation_from_json,
+    validate_cyclonedx_bom,
 )
 from .signing import (
     SignerKey,
@@ -16,8 +17,27 @@ from .signing import (
     verify_chain,
     signers_of,
 )
+from .store import (
+    ByteRangeIndex as _ByteRangeIndexFromStore,  # noqa: F401 — same class, re-exported via graph
+    ContentMismatchError,
+    DAGInvariantError,
+    FilesystemBackend,
+    InMemoryBackend,
+    ObjectNotFoundError,
+    PROVENANCE_GRAPH_SCHEMA_VERSION,
+    PROVENANCE_STORE_FORMAT_VERSION,
+    ProvenanceStore,
+    SchemaValidationError,
+    SchemaMigrationError,
+    StoreError,
+    canonical_object,
+    load_schema,
+    object_cid,
+    validate_invariants,
+)
 
 __all__ = [
+    "ByteRangeIndex",
     "ProvenanceGraph",
     "ProvenanceNode",
     "ProvenanceEdge",
@@ -27,10 +47,26 @@ __all__ = [
     "sign_attestation_ed25519",
     "verify_attestation_ed25519",
     "attestation_from_json",
+    "validate_cyclonedx_bom",
     "SignerKey",
     "did_key_from_pubkey",
     "pubkey_from_did_key",
     "sign_chain_entry",
     "verify_chain",
     "signers_of",
+    "ContentMismatchError",
+    "DAGInvariantError",
+    "FilesystemBackend",
+    "InMemoryBackend",
+    "ObjectNotFoundError",
+    "PROVENANCE_GRAPH_SCHEMA_VERSION",
+    "PROVENANCE_STORE_FORMAT_VERSION",
+    "ProvenanceStore",
+    "SchemaValidationError",
+    "SchemaMigrationError",
+    "StoreError",
+    "canonical_object",
+    "load_schema",
+    "object_cid",
+    "validate_invariants",
 ]

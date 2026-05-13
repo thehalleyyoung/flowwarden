@@ -641,3 +641,170 @@ def to_markdown(report: RegressionReport) -> str:
 
 def to_json(report: RegressionReport, indent: int | None = 2) -> str:
     return json.dumps(report.to_json(), indent=indent, sort_keys=True)
+
+
+# ---------------------------------------------------------------------------
+# Decision-level diff (Step 125 / step 265)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class DecisionRecord:
+    """A single policy-decision event extracted from a run-log."""
+
+    rule: str
+    rule_line: int
+    fired: bool
+    decision: str  # "FORBID" | "ALLOW" | "AUDIT"
+    step: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule": self.rule,
+            "rule_line": self.rule_line,
+            "fired": self.fired,
+            "decision": self.decision,
+            "step": self.step,
+        }
+
+    @classmethod
+    def from_event(cls, event: dict[str, Any]) -> "DecisionRecord":
+        return cls(
+            rule=event.get("rule", ""),
+            rule_line=event.get("rule_line", 0),
+            fired=bool(event.get("fired", True)),
+            decision=event.get("decision", "FORBID"),
+            step=event.get("step", 0),
+        )
+
+
+@dataclass
+class DecisionDiff:
+    """Structural diff between the decisions in two run-logs.
+
+    Attributes
+    ----------
+    added:   Decisions present in *current* but absent in *baseline*.
+    removed: Decisions present in *baseline* but absent in *current*.
+    changed: Decisions with the same rule key but a different outcome.
+    """
+
+    added: list[DecisionRecord] = field(default_factory=list)
+    removed: list[DecisionRecord] = field(default_factory=list)
+    changed: list["ChangedDecision"] = field(default_factory=list)
+
+    @property
+    def is_clean(self) -> bool:
+        return not (self.added or self.removed or self.changed)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "added": [r.to_dict() for r in self.added],
+            "removed": [r.to_dict() for r in self.removed],
+            "changed": [c.to_dict() for c in self.changed],
+            "is_clean": self.is_clean,
+        }
+
+
+@dataclass
+class ChangedDecision:
+    """A rule whose decision outcome changed between two runs."""
+
+    rule: str
+    rule_line: int
+    old_decision: str
+    new_decision: str
+    step: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "rule": self.rule,
+            "rule_line": self.rule_line,
+            "old_decision": self.old_decision,
+            "new_decision": self.new_decision,
+            "step": self.step,
+        }
+
+
+def _extract_decisions(log: RunLog) -> list[DecisionRecord]:
+    return [
+        DecisionRecord.from_event(ev)
+        for ev in log.events
+        if ev.get("event") == "decision"
+    ]
+
+
+def _extract_decisions_from_path(path: "str | Path") -> list[DecisionRecord]:
+    log = RunLog.load(Path(path))
+    return _extract_decisions(log)
+
+
+def compare_runs(a: RunLog, b: RunLog) -> DecisionDiff:
+    """Diff two :class:`~flowwarden.runlog.RunLog` objects decision-by-decision."""
+    base_recs = _extract_decisions(a)
+    curr_recs = _extract_decisions(b)
+    return _diff_decision_lists(base_recs, curr_recs)
+
+
+def compare_run_files(a: "str | Path", b: "str | Path") -> DecisionDiff:
+    """Diff two run-log files by path."""
+    base_recs = _extract_decisions_from_path(a)
+    curr_recs = _extract_decisions_from_path(b)
+    return _diff_decision_lists(base_recs, curr_recs)
+
+
+def _diff_decision_lists(
+    base_recs: list[DecisionRecord],
+    curr_recs: list[DecisionRecord],
+) -> DecisionDiff:
+    # Key by rule string for comparison.
+    base_by_rule: dict[str, DecisionRecord] = {r.rule: r for r in base_recs}
+    curr_by_rule: dict[str, DecisionRecord] = {r.rule: r for r in curr_recs}
+
+    added = [r for rule, r in curr_by_rule.items() if rule not in base_by_rule]
+    removed = [r for rule, r in base_by_rule.items() if rule not in curr_by_rule]
+    changed: list[ChangedDecision] = []
+    for rule, base_r in base_by_rule.items():
+        curr_r = curr_by_rule.get(rule)
+        if curr_r is not None and curr_r.decision != base_r.decision:
+            changed.append(
+                ChangedDecision(
+                    rule=rule,
+                    rule_line=base_r.rule_line,
+                    old_decision=base_r.decision,
+                    new_decision=curr_r.decision,
+                    step=base_r.step,
+                )
+            )
+    return DecisionDiff(added=added, removed=removed, changed=changed)
+
+
+def diff_to_json(diff: DecisionDiff) -> str:
+    """Serialise a :class:`DecisionDiff` to JSON."""
+    return json.dumps(diff.to_dict(), indent=2, sort_keys=True)
+
+
+def diff_to_markdown(diff: DecisionDiff) -> str:
+    """Render a :class:`DecisionDiff` as a Markdown summary."""
+    if diff.is_clean:
+        return "## Decision diff\n\nNo changes.\n"
+    lines = ["## Decision diff", ""]
+    if diff.added:
+        lines.append("### Added decisions")
+        lines.append("")
+        for r in diff.added:
+            lines.append(f"- **+** `{r.rule}` → `{r.decision}`")
+        lines.append("")
+    if diff.removed:
+        lines.append("### Removed decisions")
+        lines.append("")
+        for r in diff.removed:
+            lines.append(f"- **−** `{r.rule}` → `{r.decision}`")
+        lines.append("")
+    if diff.changed:
+        lines.append("### Changed decisions")
+        lines.append("")
+        for c in diff.changed:
+            lines.append(f"- `{c.rule}`: `{c.old_decision}` → `{c.new_decision}`")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"

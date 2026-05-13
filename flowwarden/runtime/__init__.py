@@ -605,3 +605,8 @@ def install(policy_source: str | Policy) -> AgentRun:
     """
     policy = policy_source if isinstance(policy_source, Policy) else parse_policy(policy_source)
     return AgentRun(policy=policy)
+
+
+# ``guard`` is the preferred alias for ``install`` — same behaviour,
+# shorter name, context-manager friendly.
+guard = install

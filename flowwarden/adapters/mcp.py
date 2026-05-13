@@ -147,3 +147,109 @@ def wrap_mcp_server(
             accepts=_resolve_label_spec(name, per_tool_accepts, accepts),
         )
     return bindings
+
+
+# ---------------------------------------------------------------------------
+# MCPServerShim — in-process MCP server that satisfies MCPClient Protocol
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _ServerToolEntry:
+    """Internal registry entry for a tool registered on MCPServerShim."""
+
+    name: str
+    handler: Callable[..., Any]
+    description: str
+    input_schema: Mapping[str, Any] | None
+    returns: Any
+    accepts: Mapping[str, Any] | None
+
+
+class MCPServerShim:
+    """In-process MCP server shim.
+
+    Registers Python callables as MCP tools and dispatches
+    ``call_tool`` calls to them.  Satisfies the :class:`MCPClient`
+    Protocol so it can be consumed by :func:`wrap_mcp_server`.
+
+    Parameters
+    ----------
+    policy:
+        Optional flowwarden policy source string.  Currently stored
+        for future policy-enforcement integration.
+    """
+
+    def __init__(self, policy: str = "") -> None:
+        self._policy_source = policy
+        self._tools: dict[str, _ServerToolEntry] = {}
+
+    # ------------------------------------------------------------------
+    # Registration API
+    # ------------------------------------------------------------------
+
+    def add_tool(
+        self,
+        name: str,
+        handler: Callable[..., Any],
+        *,
+        description: str = "",
+        input_schema: Mapping[str, Any] | None = None,
+        returns: Any = None,
+        accepts: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Register *handler* as an MCP tool named *name*."""
+        self._tools[name] = _ServerToolEntry(
+            name=name,
+            handler=handler,
+            description=description or "",
+            input_schema=input_schema,
+            returns=returns,
+            accepts=accepts,
+        )
+
+    def tool(
+        self,
+        *,
+        description: str = "",
+        input_schema: Mapping[str, Any] | None = None,
+        returns: Any = None,
+        accepts: Mapping[str, Any] | None = None,
+    ) -> Callable:
+        """Decorator — register the decorated callable as an MCP tool."""
+
+        def decorator(fn: Callable) -> Callable:
+            self.add_tool(
+                fn.__name__,
+                fn,
+                description=description,
+                input_schema=input_schema,
+                returns=returns,
+                accepts=accepts,
+            )
+            return fn
+
+        return decorator
+
+    # ------------------------------------------------------------------
+    # MCPClient Protocol implementation
+    # ------------------------------------------------------------------
+
+    def list_tools(self) -> list[Mapping[str, Any]]:
+        """Return a list of tool-schema dicts."""
+        result = []
+        for entry in self._tools.values():
+            schema: dict[str, Any] = {"name": entry.name}
+            if entry.description:
+                schema["description"] = entry.description
+            if entry.input_schema:
+                schema["inputSchema"] = dict(entry.input_schema)
+            result.append(schema)
+        return result
+
+    def call_tool(self, name: str, arguments: Mapping[str, Any]) -> Any:
+        """Dispatch *arguments* to the named tool and return its result."""
+        if name not in self._tools:
+            raise KeyError(f"unknown tool {name!r}")
+        entry = self._tools[name]
+        return entry.handler(**arguments)

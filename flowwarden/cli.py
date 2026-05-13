@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 from . import parse_policy
+from .policy import policy_content_uri_from_path, parse_policy_content_uri
 from .provenance.attestation import (
     ProvenanceAttestation,
     attestation_from_json,
@@ -29,7 +30,7 @@ from .provenance.attestation import (
 )
 from .provenance.signing import SignerKey, signers_of
 from .runlog import ExplainSelector, RunLog, iter_runlog_events, render_explain
-from .static import analyse_flows, discover_tools, to_sarif
+from .static import analyse_flows, discover_tools, to_sarif, to_json_report
 from .regression import (
     RegressionThresholds,
     analyze as regression_analyze,
@@ -104,48 +105,23 @@ def cmd_init(args: argparse.Namespace) -> int:
 
 def cmd_static(args: argparse.Namespace) -> int:
     policy = None
-    if getattr(args, "policy", None):
-        policy_src = Path(args.policy).read_text(encoding="utf-8")
+    policy_path = getattr(args, "policy", None)
+    policy_bytes = None
+    if policy_path:
         try:
-            policy = parse_policy(policy_src)
+            raw_policy = Path(policy_path).read_bytes()
+            policy_bytes = raw_policy
+            policy = parse_policy(raw_policy.decode("utf-8"))
         except SyntaxError as exc:
             print(f"ERROR: policy parse failed: {exc}", file=sys.stderr)
             return 2
     result = analyse_flows(args.path, policy=policy)
-    report = {
-        "version": "0.0.1",
-        "tools": [
-            {"name": t.name, "file": t.file, "line": t.line, "returns": t.returns, "accepts": t.accepts}
-            for t in result.tools
-        ],
-        "flows": [
-            {
-                "source_tool": f.source_tool,
-                "sink_tool": f.sink_tool,
-                "sink_arg": f.sink_arg,
-                "labels": f.label_names(),
-                "via": f.via,
-                "file": f.file,
-                "line": f.line,
-            }
-            for f in result.flows
-        ],
-        "violations": [
-            {
-                "rule_id": v.rule_id,
-                "level": v.level,
-                "rule": v.rule_text,
-                "policy_line": v.policy_line,
-                "message": v.message,
-                "file": v.flow.file,
-                "line": v.flow.line,
-                "source_tool": v.flow.source_tool,
-                "sink_tool": v.flow.sink_tool,
-                "labels": v.flow.label_names(),
-            }
-            for v in result.violations
-        ],
-    }
+    report = to_json_report(
+        result,
+        root=args.path,
+        policy_path=policy_path,
+        policy_bytes=policy_bytes,
+    )
     if getattr(args, "sarif", None):
         sarif = to_sarif(result)
         Path(args.sarif).write_text(json.dumps(sarif, indent=2), encoding="utf-8")
@@ -564,9 +540,7 @@ def cmd_attest(args: argparse.Namespace) -> int:
     decisions = log.decisions()
     policy_version = log.policy_version() or "policy.fw@unknown"
     if args.policy:
-        body = Path(args.policy).read_text(encoding="utf-8")
-        digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
-        policy_version = f"{Path(args.policy).name}@sha256:{digest[:12]}"
+        policy_version = policy_content_uri_from_path(args.policy)
     att = ProvenanceAttestation.from_run(
         graph,
         response_text=response,
@@ -604,6 +578,11 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 f"OK: attestation {Path(args.attestation).name} verified  "
                 f"chain={len(att.signature_chain)} signer(s): {signers}"
             )
+            # Check policy digest if --policy supplied.
+            if getattr(args, "policy", None):
+                rc = _check_policy_digest(att, args.policy)
+                if rc != 0:
+                    return rc
             return 0
         print("FAIL: Ed25519 signature chain did not verify", file=sys.stderr)
         return 1
@@ -611,9 +590,33 @@ def cmd_verify(args: argparse.Namespace) -> int:
     ok = verify_attestation(att, secret)
     if ok:
         print(f"OK: attestation {Path(args.attestation).name} verified ({att.sig[:32]}...)")
+        # Check policy digest if --policy supplied.
+        if getattr(args, "policy", None):
+            return _check_policy_digest(att, args.policy)
         return 0
     print("FAIL: attestation signature did not verify", file=sys.stderr)
     return 1
+
+
+def _check_policy_digest(att: "ProvenanceAttestation", policy_path: str) -> int:
+    """Return 0 if the attestation's policy digest matches the file; 1 otherwise."""
+    recorded = getattr(att, "policy_version", None) or ""
+    try:
+        _, recorded_hex = parse_policy_content_uri(recorded)
+    except (ValueError, AttributeError):
+        # Attestation has no parseable policy_version; skip check.
+        return 0
+    actual_uri = policy_content_uri_from_path(policy_path)
+    _, actual_hex = parse_policy_content_uri(actual_uri)
+    if actual_hex != recorded_hex:
+        print(
+            f"FAIL: policy content digest mismatch\n"
+            f"  attestation recorded: {recorded}\n"
+            f"  supplied policy:      {actual_uri}",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
 
 
 def cmd_keygen(args: argparse.Namespace) -> int:
@@ -880,11 +883,14 @@ def cmd_calibrate_semantic(args: argparse.Namespace) -> int:
     from .calibration import (
         BackendSelection,
         CalibrationPoint,
+        bootstrap_task_threshold_cis,
         default_backend_registry,
+        fit_task_thresholds,
         load_corpus,
         recommend_threshold,
         select_backend,
         sweep,
+        write_calibration_file,
     )
     from .embedding import HashedNGramBackend, default_idf_weights
 
@@ -952,6 +958,49 @@ def cmd_calibrate_semantic(args: argparse.Namespace) -> int:
             }
             for s in (_score_row(r, backend) for r in corpus)
         ]
+
+    # --per-task: add per-task threshold map to the payload.
+    if getattr(args, "per_task", False):
+        task_map = fit_task_thresholds(
+            corpus, backend=backend, target_recall=args.target_recall
+        )
+        payload["task_thresholds"] = task_map.to_dict()
+
+    # --ci: compute bootstrap confidence intervals.
+    theta_ci_data: dict | None = None
+    if getattr(args, "ci", False):
+        ci_resamples = getattr(args, "ci_resamples", 200)
+        ci_seed = getattr(args, "ci_seed", 42)
+        theta_ci_data = bootstrap_task_threshold_cis(
+            corpus,
+            target_recall=args.target_recall,
+            n_resamples=ci_resamples,
+            seed=ci_seed,
+            backend=backend,
+        )
+        payload["theta_ci"] = {
+            "fallback": theta_ci_data["fallback"].to_dict(),
+            "per_task": {
+                k: v.to_dict() for k, v in theta_ci_data["per_task"].items()
+            },
+        }
+
+    # --write-calibration: write a versioned calibration file.
+    write_cal_path = getattr(args, "write_calibration", None)
+    if write_cal_path:
+        from .calibration import fit_task_thresholds as _fit_tasks
+        task_map = _fit_tasks(corpus, backend=backend, target_recall=args.target_recall)
+        cf = write_calibration_file(
+            Path(write_cal_path),
+            task_map,
+            backend=getattr(backend, "name", backend.__class__.__name__),
+            target_recall=args.target_recall,
+            theta_ci=theta_ci_data,
+        )
+        payload["calibration_file"] = {
+            "path": str(write_cal_path),
+            "schema_version": cf.schema_version,
+        }
 
     text = json.dumps(payload, indent=2)
     print(text)
@@ -2046,6 +2095,16 @@ def main(argv: list[str] | None = None) -> int:
                     help="comma-separated registry backend names to auto-select among "
                          "(e.g. hashed-ngram,hashed-ngram-idf,token-tfidf,ensemble); "
                          "prints a single-line BackendSelection JSON")
+    cs.add_argument("--per-task", action="store_true",
+                    help="emit per-task threshold map under 'task_thresholds' in the JSON output")
+    cs.add_argument("--write-calibration", default=None,
+                    help="write a versioned CalibrationFile JSON to this path")
+    cs.add_argument("--ci", action="store_true",
+                    help="compute percentile-bootstrap CIs and add 'theta_ci' to the JSON output")
+    cs.add_argument("--ci-resamples", type=int, default=200,
+                    help="number of bootstrap resamples for --ci (default 200)")
+    cs.add_argument("--ci-seed", type=int, default=42,
+                    help="random seed for --ci bootstrap (default 42)")
     cs.set_defaults(fn=cmd_calibrate_semantic)
 
     bo = sub.add_parser(

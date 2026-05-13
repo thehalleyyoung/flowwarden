@@ -221,9 +221,91 @@ def signers_of(chain: list[dict[str, Any]]) -> list[str]:
 
 __all__ = [
     "SignerKey",
+    "MlDsaKey",
     "did_key_from_pubkey",
     "pubkey_from_did_key",
     "sign_chain_entry",
     "verify_chain",
     "signers_of",
 ]
+
+
+# ---------------------------------------------------------------------------
+# MlDsaKey — post-quantum (ML-DSA-44) signing key wrapper
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class MlDsaKey:
+    """Ed25519-style wrapper around the ML-DSA-44 deterministic stub.
+
+    Parameters
+    ----------
+    seed:   32-byte secret seed used to derive the key pair.
+    public: 1312-byte public key bytes.
+    """
+
+    seed: bytes
+    public: bytes
+
+    @classmethod
+    def generate(cls, seed: bytes | None = None) -> "MlDsaKey":
+        """Generate a new key pair, optionally from a fixed *seed*."""
+        from . import ml_dsa
+        if seed is None:
+            seed = os.urandom(ml_dsa._SEED_BYTES)
+        _seed, pk, _did = ml_dsa.generate_keypair(seed)
+        return cls(seed=_seed, public=pk)
+
+    @classmethod
+    def from_seed_hex(cls, seed_hex: str) -> "MlDsaKey":
+        """Load a key from its hex-encoded seed."""
+        return cls.generate(bytes.fromhex(seed_hex))
+
+    @classmethod
+    def from_keyfile(cls, path: "str | Any") -> "MlDsaKey":
+        """Load a key from a JSON keyfile written by :meth:`to_keyfile`."""
+        import json as _json
+        from pathlib import Path as _Path
+        data = _json.loads(_Path(path).read_text(encoding="utf-8"))
+        if data.get("alg") != "ml-dsa-44":
+            raise ValueError(
+                f"Expected alg='ml-dsa-44' in keyfile, got {data.get('alg')!r}"
+            )
+        return cls.from_seed_hex(data["seed_hex"])
+
+    @property
+    def did(self) -> str:
+        """Return the ``did:key:z…`` identifier for this key."""
+        from . import ml_dsa
+        return ml_dsa.did_key_from_pk(self.public)
+
+    def to_keyfile(self, path: "str | Any", *, permissions: int = 0o600) -> None:
+        """Write the key to a JSON keyfile."""
+        import json as _json
+        from pathlib import Path as _Path
+        p = _Path(path)
+        body = {
+            "alg": "ml-dsa-44",
+            "seed_hex": self.seed.hex(),
+            "pub_hex": self.public.hex(),
+            "did": self.did,
+        }
+        p.write_text(_json.dumps(body, indent=2), encoding="utf-8")
+        try:
+            p.chmod(permissions)
+        except OSError:
+            pass
+
+    def public_only(self) -> dict:
+        """Return a public-key-only dict (no private seed)."""
+        return {"alg": "ml-dsa-44", "did": self.did, "pub_hex": self.public.hex()}
+
+    def sign(self, message: bytes) -> bytes:
+        """Sign *message* and return the raw signature bytes."""
+        from . import ml_dsa
+        return ml_dsa.sign(message, self.seed)
+
+    def verify(self, message: bytes, signature: bytes) -> bool:
+        """Verify *signature* against *message* using this key's public bytes."""
+        from . import ml_dsa
+        return ml_dsa.verify(message, signature, self.public)
